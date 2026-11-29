@@ -375,3 +375,35 @@ test("revisão bloqueia prontidão quando não consegue confirmar a modalidade d
     assert.equal(review.ready_to_publish, false);
     assert.ok(review.blocked_by.some(item => /modalidade de envio/.test(item)));
 });
+
+test("validação oficial não publica nem envia fotos", async () => {
+    const { stubs, itemStub, calls } = makeStubs();
+    const { seller } = load(stubs, itemStub);
+
+    const result = await seller.validate({ productId: 901 });
+
+    assert.equal(result.valid, true);
+    assert.equal(calls.validate, 1);
+    assert.equal(calls.upload, 0);
+    assert.equal(calls.publishItem, 0);
+});
+
+test("validação oficial devolve atributos faltantes sem publicar", async () => {
+    const validationError = new Error("missing");
+    validationError.response = {
+        status: 400,
+        data: {
+            cause: [{ code: "item.attribute.missing_required", message: "The attributes [CARRIER] are required" }]
+        }
+    };
+    const { stubs, itemStub, calls } = makeStubs({ throwsOnValidate: validationError });
+    const { seller } = load(stubs, itemStub);
+
+    const result = await seller.validate({ productId: 901 });
+
+    assert.equal(result.valid, false);
+    assert.equal(result.code, "ML_MISSING_ATTRIBUTES");
+    assert.ok(result.missing.some(item => item.id === "CARRIER"));
+    assert.equal(calls.upload, 0);
+    assert.equal(calls.publishItem, 0);
+});
