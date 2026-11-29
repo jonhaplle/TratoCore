@@ -149,7 +149,17 @@ async function validateSellerListing({ productId, attributeOverrides = [], publi
         throw error;
     }
 
-    const overrides = normalizeOverrides(attributeOverrides);
+    const savedInterviewOverrides = product.ml_attributes?.entrevista?.atributos &&
+        typeof product.ml_attributes.entrevista.atributos === "object"
+        ? product.ml_attributes.entrevista.atributos
+        : {};
+    const combinedOverrides = {
+        ...savedInterviewOverrides,
+        ...(attributeOverrides && typeof attributeOverrides === "object" && !Array.isArray(attributeOverrides)
+            ? attributeOverrides
+            : {})
+    };
+    const overrides = normalizeOverrides(combinedOverrides);
     let item;
     try {
         item = await itemService.build(
