@@ -432,5 +432,6 @@ async function publishSellerListing({
 module.exports = {
     publishSellerListing,
     validateSellerListing,
-    normalizeOverrides
+    normalizeOverrides,
+    normalizeEmptyGtinRequirement
 };
