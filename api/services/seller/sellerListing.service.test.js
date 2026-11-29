@@ -126,6 +126,7 @@ function makeStubs({ throwsOnValidate = null } = {}) {
 
     const itemStub = {
         async build(productArg, pictures, spec, overrides) {
+            calls.buildProduct = productArg;
             calls.buildOverrides = overrides;
             return {
                 category_id: spec.category_id,
@@ -404,6 +405,28 @@ test("validação oficial devolve atributos faltantes sem publicar", async () =>
     assert.equal(result.valid, false);
     assert.equal(result.code, "ML_MISSING_ATTRIBUTES");
     assert.ok(result.missing.some(item => item.id === "CARRIER"));
+    assert.equal(calls.upload, 0);
+    assert.equal(calls.publishItem, 0);
+});
+
+test("validação oficial usa os campos atuais da revisão sem gravá-los no produto", async () => {
+    const { stubs, itemStub, calls } = makeStubs();
+    const { seller } = load(stubs, itemStub);
+
+    await seller.validate({
+        productId: 901,
+        productOverrides: {
+            title: "Título revisado",
+            sale_price: 777,
+            condition: "used",
+            brand: "Samsung",
+            model: "Galaxy A15"
+        }
+    });
+
+    assert.equal(calls.buildProduct.title, "Título revisado");
+    assert.equal(calls.buildProduct.sale_price, 777);
+    assert.equal(calls.update, 0);
     assert.equal(calls.upload, 0);
     assert.equal(calls.publishItem, 0);
 });
