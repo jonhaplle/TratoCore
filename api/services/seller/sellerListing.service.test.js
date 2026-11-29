@@ -374,7 +374,7 @@ test("revisão bloqueia prontidão quando não consegue confirmar a modalidade d
 
     assert.equal(review.shipping.mode, null);
     assert.equal(review.ready_to_publish, false);
-    assert.ok(review.blocked_by.some(item => /modalidade de envio/.test(item)));
+    assert.ok(review.blocked_by.some(item => /modalidade de envio/i.test(item)));
 });
 
 test("validação oficial não publica nem envia fotos", async () => {
