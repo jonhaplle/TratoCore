@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
-const { normalizeOverrides } = require("./publishVendedor.service");
+const { normalizeOverrides, normalizeEmptyGtinRequirement } = require("./publishVendedor.service");
 
 test("normaliza overrides em objeto para a lista do item.service", () => {
     const list = normalizeOverrides({
@@ -33,4 +33,41 @@ test("normaliza overrides em lista e descarta itens sem valor", () => {
 test("lista vazia e nulo não quebram", () => {
     assert.deepEqual(normalizeOverrides(null), []);
     assert.deepEqual(normalizeOverrides([]), []);
+});
+
+test("substitui GTIN ausente por EMPTY_GTIN_REASON quando a categoria oferece o atributo", () => {
+    const spec = {
+        attributes: [
+            { id: "GTIN", name: "Código universal" },
+            {
+                id: "EMPTY_GTIN_REASON",
+                name: "Motivo de GTIN vazio",
+                values: [
+                    { id: "17055158", name: "Artesanal" },
+                    { id: "17055159", name: "Kit" },
+                    { id: "17055160", name: "Não registrado" },
+                    { id: "17055161", name: "Outro" }
+                ]
+            }
+        ]
+    };
+
+    assert.deepEqual(
+        normalizeEmptyGtinRequirement(["GTIN", "MATERIAL", "GTIN"], spec),
+        ["MATERIAL", "EMPTY_GTIN_REASON"]
+    );
+});
+
+test("não inventa EMPTY_GTIN_REASON quando a categoria não oferece o atributo", () => {
+    assert.deepEqual(
+        normalizeEmptyGtinRequirement(["GTIN"], { attributes: [{ id: "GTIN" }] }),
+        ["GTIN"]
+    );
+});
+
+test("preserva pendências que não envolvem GTIN", () => {
+    assert.deepEqual(
+        normalizeEmptyGtinRequirement(["MATERIAL"], { attributes: [{ id: "EMPTY_GTIN_REASON" }] }),
+        ["MATERIAL"]
+    );
 });
