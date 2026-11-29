@@ -39,8 +39,48 @@ async function loadWith(stubs = {}) {
     });
 }
 
+// ------------------------------------------------------------------
+// Diretórios temporários criados por `sampleImage()`.
+//
+// Antes, cada chamada deixava um diretório em `os.tmpdir()` para sempre.
+// Numa sequência longa de execuções isso acumulava milhares de pastas e
+// degradava `mkdtempSync`.
+//
+// A limpeza é restrita:
+//   - só os diretórios que ESTE arquivo criou;
+//   - só se o nome usar o prefixo exclusivo "tratocore-test-";
+//   - só se o caminho estiver dentro de `os.tmpdir()`.
+// Nada fora disso é removido.
+// ------------------------------------------------------------------
+const PREFIXO_TEMPORARIO = "tratocore-test-";
+const diretoriosTemporarios = [];
+
+function removerTemporarios() {
+    const raizTemporaria = path.resolve(os.tmpdir());
+
+    for (const dir of diretoriosTemporarios.splice(0)) {
+        try {
+            const resolvido = path.resolve(dir);
+            const nome = path.basename(resolvido);
+
+            // Segurança: pertence ao tmp do sistema e ao prefixo exclusivo.
+            if (!resolvido.startsWith(raizTemporaria + path.sep)) continue;
+            if (!nome.startsWith(PREFIXO_TEMPORARIO)) continue;
+
+            fs.rmSync(resolvido, { recursive: true, force: true });
+        } catch (_) {
+            // Falha ao remover não pode quebrar o arquivo de teste.
+        }
+    }
+}
+
+// Roda mesmo quando algum `test` falha: `after` é do arquivo, não do caso.
+test.after(removerTemporarios);
+
 function sampleImage() {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tratocore-test-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), PREFIXO_TEMPORARIO));
+    diretoriosTemporarios.push(dir);
+
     const file = path.join(dir, "foto.jpg");
     fs.writeFileSync(file, Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
     return file;
