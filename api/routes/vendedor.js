@@ -486,7 +486,8 @@ router.post("/anuncio/validar", requireAdminKey, async (req, res) => {
 
         const result = await sellerListing.validate({
             productId: body.productId,
-            attributeOverrides: body.attributeOverrides || body.attribute_overrides || []
+            attributeOverrides: body.attributeOverrides || body.attribute_overrides || [],
+            productOverrides: body.productOverrides || body.product_overrides || {}
         });
 
         if (!result.valid) {
