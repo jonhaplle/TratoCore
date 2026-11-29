@@ -109,7 +109,6 @@ function normalizeOverrides(attributeOverrides) {
  * @param {object[]|object} [params.attributeOverrides] valores confirmados na revisão
  * @param {boolean} [params.dryRun]                      não envia fotos nem cria anúncio
  * @param {object} [params.publicationSpec]              ficha já resolvida (evita consultar de novo)
- * @param {boolean} [params.skipValidation]              pula /items/validate
  */
 /**
  * Valida o anúncio com a API oficial sem enviar fotos nem criar item.
@@ -246,8 +245,7 @@ async function publishSellerListing({
     attributeOverrides = [],
     descriptionOverride = "",
     dryRun = false,
-    publicationSpec = null,
-    skipValidation = false
+    publicationSpec = null
 } = {}) {
     const product = await productService.getById(productId);
     if (!product) {
@@ -327,27 +325,24 @@ async function publishSellerListing({
     // Validação oficial antes de qualquer upload.
     let validation = null;
 
-    if (!skipValidation) {
-        try {
-            validation = await apiService.validateItem(item);
-        } catch (error) {
-            const missing = attributeRequirements.buildMissing(
-                spec.attributes,
-                attributeRequirements.extractMissingIdsFromValidation(error)
-            );
+    try {
+        validation = await apiService.validateItem(item);
+    } catch (error) {
+        const missing = attributeRequirements.buildMissing(
+            spec.attributes,
+            attributeRequirements.extractMissingIdsFromValidation(error)
+        );
 
-            if (missing.length) {
-                throw missingError(missing, "O Mercado Livre ainda exige estas informações.");
-            }
+        if (missing.length) {
+            throw missingError(missing, "O Mercado Livre ainda exige estas informações.");
+        }
 
-            if (isOnlyWarnings(error)) {
-                validation = { warnings: attributeRequirements.extractValidationCauses(error) };
-            } else if (isPictureOnlyValidationError(error)) {
-                // Sem fotos no payload, o ML reclama apenas da ausência delas.
-                validation = { notes: "Validação sem fotos: o Mercado Livre exige ao menos uma imagem." };
-            } else {
-                throw error;
-            }
+        if (isOnlyWarnings(error)) {
+            validation = { warnings: attributeRequirements.extractValidationCauses(error) };
+        } else if (isPictureOnlyValidationError(error)) {
+            validation = { notes: "Validação sem fotos: o Mercado Livre exige ao menos uma imagem." };
+        } else {
+            throw error;
         }
     }
 
