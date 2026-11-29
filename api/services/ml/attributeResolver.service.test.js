@@ -146,3 +146,24 @@ test("continues resolving non-MATERIAL predictor values in another category", ()
     assert.equal(missing(result, "MATERIAL")?.id, "MATERIAL");
     assert.equal(attribute(result, "MATERIAL"), undefined);
 });
+
+
+test("never estimates package dimensions from a product type", () => {
+    const result = attributeResolver.build({
+        product: { title: "Console Xbox usado", condition: "used" },
+        categoryAttributes: [
+            definition("SELLER_PACKAGE_HEIGHT", { value_type: "number_unit", tags: { required: true } }),
+            definition("SELLER_PACKAGE_WIDTH", { value_type: "number_unit", tags: { required: true } }),
+            definition("SELLER_PACKAGE_LENGTH", { value_type: "number_unit", tags: { required: true } }),
+            definition("SELLER_PACKAGE_WEIGHT", { value_type: "number_unit", tags: { required: true } })
+        ]
+    });
+
+    assert.equal(result.attributes.some(item => item.id.startsWith("SELLER_PACKAGE_")), false);
+    assert.deepEqual(result.missing.map(item => item.id).sort(), [
+        "SELLER_PACKAGE_HEIGHT",
+        "SELLER_PACKAGE_LENGTH",
+        "SELLER_PACKAGE_WEIGHT",
+        "SELLER_PACKAGE_WIDTH"
+    ]);
+});
