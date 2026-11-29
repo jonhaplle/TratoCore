@@ -523,8 +523,7 @@ router.post("/anuncio/publicar", requireAdminKey, async (req, res) => {
             overrides: body.overrides || {},
             attributeOverrides: body.attributeOverrides || body.attribute_overrides || {},
             approve: body.approve === true,
-            dryRun: body.dryRun === true,
-            skipValidation: body.skipValidation === true
+            dryRun: body.dryRun === true
         });
 
         return res.json({
