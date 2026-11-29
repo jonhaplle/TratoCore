@@ -215,10 +215,11 @@ async function validateSellerListing({
         );
     } catch (error) {
         if (error.code === "ML_MISSING_ATTRIBUTES" || Array.isArray(error.missing)) {
+            const missingIds = normalizeEmptyGtinRequirement(error.missing || [], spec);
             return {
                 valid: false,
                 code: "ML_MISSING_ATTRIBUTES",
-                missing: error.missing || [],
+                missing: attributeRequirements.buildMissing(spec, missingIds),
                 message: error.message
             };
         }
