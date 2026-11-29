@@ -342,3 +342,36 @@ test("produto já publicado não é publicado de novo", async () => {
 
     assert.equal(calls.publishItem, 0);
 });
+
+test("revisão sem ME2 não exige medidas da embalagem", async () => {
+    const { stubs, itemStub } = makeStubs();
+    stubs["../ml/api.service"].getShippingPreferences = async () => ({ modes: ["me1"] });
+    stubs["../ml/api.service"].getCategoryShippingPreferences = async () => ({ logistics: [{ mode: "me1" }] });
+    const { seller } = load(stubs, itemStub);
+
+    const review = await seller.buildReview({
+        productId: 901,
+        sellerObservation: "Samsung Galaxy A15 usado, funciona",
+        overrides: { condition: "used", brand: "Samsung", model: "Galaxy A15" }
+    });
+
+    assert.equal(review.shipping.mode, "me1");
+    assert.equal(review.questions.some(item => String(item.attribute_id || "").startsWith("SELLER_PACKAGE_")), false);
+});
+
+test("revisão bloqueia prontidão quando não consegue confirmar a modalidade de envio", async () => {
+    const { stubs, itemStub } = makeStubs();
+    stubs["../ml/api.service"].getCategoryShippingPreferences = async () => ({ logistics: [{ mode: "me2" }] });
+    stubs["../ml/api.service"].getShippingPreferences = async () => ({ modes: ["me1"] });
+    const { seller } = load(stubs, itemStub);
+
+    const review = await seller.buildReview({
+        productId: 901,
+        sellerObservation: "Samsung Galaxy A15 usado, funciona",
+        overrides: { condition: "used", brand: "Samsung", model: "Galaxy A15" }
+    });
+
+    assert.equal(review.shipping.mode, null);
+    assert.equal(review.ready_to_publish, false);
+    assert.ok(review.blocked_by.some(item => /modalidade de envio/.test(item)));
+});
