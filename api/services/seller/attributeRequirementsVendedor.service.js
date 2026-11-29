@@ -276,7 +276,8 @@ function buildRequirements({
     identification = {},
     seller = {},
     overrides = {},
-    booleans = {}
+    booleans = {},
+    requirePackageDimensions = false
 } = {}) {
     const defined = new Map(definitions.map(item => [item.id, item]));
     const catalog = getCatalogEntry(identification) || {};
@@ -309,10 +310,12 @@ function buildRequirements({
         };
     });
 
-    const withPackages = [
-        ...(definitions || []).filter(item => !PACKAGE_ATTRIBUTES.includes(item.id)),
-        ...packageDefinitions
-    ];
+    const withPackages = requirePackageDimensions
+        ? [
+            ...(definitions || []).filter(item => !PACKAGE_ATTRIBUTES.includes(item.id)),
+            ...packageDefinitions
+        ]
+        : (definitions || []);
 
     const required = withPackages.filter(item => item.requirement === "required" || item.requirement === "conditional_required");
     const optional = withPackages.filter(item => item.requirement === "optional");
