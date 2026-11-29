@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
-const { normalizeOverrides, normalizeEmptyGtinRequirement } = require("./publishVendedor.service");
+const { normalizeOverrides, normalizeEmptyGtinRequirement, validateSellerListing } = require("./publishVendedor.service");
 
 test("normaliza overrides em objeto para a lista do item.service", () => {
     const list = normalizeOverrides({
@@ -70,4 +70,97 @@ test("preserva pendências que não envolvem GTIN", () => {
         normalizeEmptyGtinRequirement(["MATERIAL"], { attributes: [{ id: "EMPTY_GTIN_REASON" }] }),
         ["MATERIAL"]
     );
+});
+
+
+function createPreflightDependencies({ buildError = null, validationError = null } = {}) {
+    const spec = {
+        category_id: "MLB123",
+        category: { name: "Categoria teste" },
+        attributes: [
+            { id: "GTIN", name: "Código universal", values: [] },
+            {
+                id: "EMPTY_GTIN_REASON",
+                name: "Motivo de GTIN vazio",
+                values: [{ id: "17055160", name: "Não registrado" }]
+            }
+        ]
+    };
+    return {
+        spec,
+        dependencies: {
+            productService: {
+                getById: async () => ({
+                    id: 999,
+                    title: "Produto de teste",
+                    description: "Descrição",
+                    sale_price: 100,
+                    condition: "used",
+                    quantity: 1
+                })
+            },
+            productImageService: {
+                getByProductId: async () => [{ id: 1, selected_for_ml: true }]
+            },
+            apiService: {
+                getAccessToken: async () => "token",
+                validateItem: async () => {
+                    if (validationError) throw validationError;
+                    return { status: "valid" };
+                }
+            },
+            itemService: {
+                build: async () => {
+                    if (buildError) throw buildError;
+                    return { attributes: [] };
+                }
+            },
+            shippingService: { resolveShipping: async () => ({ mode: "me1" }) },
+            publicationSpecService: { resolve: async () => spec }
+        }
+    };
+}
+
+test("pré-validação converte GTIN estruturado em EMPTY_GTIN_REASON antes da chamada oficial", async () => {
+    const { spec, dependencies } = createPreflightDependencies({
+        buildError: Object.assign(new Error("Falta atributo"), {
+            code: "ML_MISSING_ATTRIBUTES",
+            missing: [{ id: "GTIN", name: "Código universal" }]
+        })
+    });
+
+    const result = await validateSellerListing({
+        productId: 999,
+        publicationSpec: spec,
+        dependencies
+    });
+
+    assert.equal(result.valid, false);
+    assert.deepEqual(result.missing.map(item => item.id), ["EMPTY_GTIN_REASON"]);
+    assert.equal(result.missing[0].values[0].id, "17055160");
+});
+
+test("pré-validação converte GTIN ausente retornado pela API oficial", async () => {
+    const { spec, dependencies } = createPreflightDependencies({
+        validationError: Object.assign(new Error("Missing GTIN"), {
+            response: {
+                status: 400,
+                data: {
+                    cause: [{
+                        code: "item.attributes.missing_required",
+                        message: "The attributes [GTIN] are missing"
+                    }]
+                }
+            }
+        })
+    });
+
+    const result = await validateSellerListing({
+        productId: 999,
+        publicationSpec: spec,
+        dependencies
+    });
+
+    assert.equal(result.valid, false);
+    assert.deepEqual(result.missing.map(item => item.id), ["EMPTY_GTIN_REASON"]);
 });
