@@ -616,12 +616,21 @@ function resolveOne(definition, product, predictorValues, overrides, options = {
         for (const source of directSources) {
             if (!source) continue;
             let raw = source.value_name;
-            if (source.value_struct?.number != null) raw = source.value_struct.number;
-            const match = clean(raw).match(/^(\d+)\s*(?:cm|g)?$/i);
+            if (source.value_struct?.number != null) {
+                raw = `${source.value_struct.number} ${source.value_struct.unit || ""}`;
+            }
+            const match = clean(raw).match(/^(\d+(?:[.,]\d+)?)\s*(cm|g|kg)?$/i);
             if (!match) continue;
-            const number = Number(match[1]);
-            if (Number.isSafeInteger(number) && number > 0) {
-                return { id, value_name: `${number} ${packageUnit}` };
+
+            let number = Number(match[1].replace(",", "."));
+            let unit = packageUnit;
+            if (id === "SELLER_PACKAGE_WEIGHT" && String(match[2] || "").toLowerCase() === "kg") {
+                number *= 1000;
+                unit = "g";
+            }
+
+            if (Number.isFinite(number) && number > 0) {
+                return { id, value_name: `${number} ${unit}` };
             }
         }
 
@@ -682,50 +691,9 @@ function resolveOne(definition, product, predictorValues, overrides, options = {
         }
     }
 
-    // Bivolt e o padrao quando nao ha tensao explicita no produto.
-    // Overrides e valores cadastrados no produto ja foram priorizados acima.
-    if (id === "VOLTAGE" && !knownProductValue(product, id)) {
-        const bivolt = (definition.values || []).find(value => {
-            const option = normalize(value.name || "");
-            return option.includes("bivolt") ||
-                option.includes("127/220v") ||
-                option.includes("110/220v") ||
-                option.includes("100-240v") ||
-                option.includes("100a240v");
-        });
-        if (bivolt?.id) return { id, value_id: String(bivolt.id) };
-        if (bivolt?.name) return { id, value_name: bivolt.name };
-    }
-
-    // O predictor ÃƒÂ© auxiliar e sÃƒÂ³ completa atributos obrigatÃƒÂ³rios.
-    // CÃƒÂ³digos alfanumÃƒÂ©ricos de modelo nÃƒÂ£o podem ser inferidos pelo predictor:
-    // um cÃƒÂ³digo de outra marca/modelo (ex.: RMX... em aparelho Samsung) ÃƒÂ© perigoso.
-    // BRAND/MODEL tambÃƒÂ©m sÃƒÂ³ entram por declaraÃƒÂ§ÃƒÂ£o explÃƒÂ­cita do vendedor.
-    if (required && !["MATERIAL", "BRAND", "MODEL", "MODEL_ALPHANUMERIC"].includes(id)) {
-        const predicted = predictorValues[id];
-        if (predicted) {
-            if (isNumberUnit) {
-                if (predicted.value_struct?.number != null && predicted.value_struct?.unit) {
-                    return {
-                        id,
-                        value_struct: {
-                            number: Number(predicted.value_struct.number),
-                            unit: String(predicted.value_struct.unit)
-                        }
-                    };
-                }
-                const parsed = parseNumberUnit(predicted.value_name, definition);
-                if (parsed) return { id, ...parsed };
-            } else {
-                if (predicted.value_id) return { id, value_id: String(predicted.value_id) };
-                if (predicted.value_name !== undefined) {
-                    const value = valueFromAllowedList(definition, predicted.value_name);
-                    if (value) return { id, ...value };
-                }
-            }
-        }
-    }
-
+    // Valores do predictor NÃO são fatos do produto. Eles podem aparecer como
+    // sugestão na interface, mas nunca entram no payload sem confirmação.
+    // A resolução aqui só usa override explícito, cadastro ou evidência textual.
 
     return null;
 }
@@ -850,7 +818,7 @@ exports.build = ({
 
     for (const definition of definitions) {
         const tags = definition.tags || {};
-        const condition = String(product?.condition || "used").toLowerCase();
+        const condition = String(product?.condition || "").toLowerCase();
         const isNew = condition === "new";
 
         const isSellerPackageAttribute = Boolean(sellerPackageUnit(definition.id));
@@ -919,9 +887,17 @@ exports.build = ({
         }
     }
 
-    if (String(product?.condition || "used").toLowerCase() === "used" &&
-        !attributes.some(a => a.id === "ITEM_CONDITION")) {
-        attributes.push({ id: "ITEM_CONDITION", value_id: "2230581" });
+    // A condição só entra quando o produto realmente tem uma condição
+    // confirmada. Nunca usamos "usado" como fallback.
+    const confirmedCondition = String(product?.condition || "").toLowerCase();
+    if (["new", "used"].includes(confirmedCondition) &&
+        !attributes.some(attribute => attribute.id === "ITEM_CONDITION")) {
+        attributes.push({
+            id: "ITEM_CONDITION",
+            value_id: confirmedCondition === "new" ? "2230284" : "2230581"
+        });
+        const pendingCondition = missing.findIndex(attribute => attribute.id === "ITEM_CONDITION");
+        if (pendingCondition >= 0) missing.splice(pendingCondition, 1);
     }
 
     console.log("[AttributeResolver] Embalagem resolvida:", attributes.filter(attribute =>

@@ -126,7 +126,7 @@ test("does not invent EMPTY_GTIN_REASON when GTIN is absent", () => {
     assert.deepEqual(missing(result, "EMPTY_GTIN_REASON").values, reasonDefinition.values);
 });
 
-test("continues resolving non-MATERIAL predictor values in another category", () => {
+test("não usa predictor como fato em outra categoria", () => {
     const result = attributeResolver.build({
         product: { title: "Item de outra categoria", condition: "new" },
         categoryAttributes: [
@@ -142,7 +142,65 @@ test("continues resolving non-MATERIAL predictor values in another category", ()
         }
     });
 
-    assert.deepEqual(attribute(result, "COLOR"), { id: "COLOR", value_name: "Azul" });
+    assert.equal(attribute(result, "COLOR"), undefined);
     assert.equal(missing(result, "MATERIAL")?.id, "MATERIAL");
     assert.equal(attribute(result, "MATERIAL"), undefined);
+});
+
+test("não inventa voltagem, dual SIM ou condição sem confirmação", () => {
+    const result = attributeResolver.build({
+        product: { title: "Produto sem atributos confirmados" },
+        categoryAttributes: [
+            definition("VOLTAGE", {
+                value_type: "list",
+                tags: { required: true },
+                values: [{ id: "1", name: "Bivolt" }, { id: "2", name: "220V" }]
+            }),
+            definition("IS_DUAL_SIM", {
+                value_type: "boolean",
+                tags: { required: true },
+                values: [{ id: "242085", name: "Sim" }, { id: "242084", name: "Não" }]
+            }),
+            definition("ITEM_CONDITION", {
+                value_type: "list",
+                tags: { required: true },
+                values: [{ id: "2230581", name: "Usado" }]
+            })
+        ],
+        prediction: {
+            attributes: [
+                { id: "VOLTAGE", value_id: "1" },
+                { id: "IS_DUAL_SIM", value_id: "242085" }
+            ]
+        }
+    });
+
+    assert.equal(attribute(result, "VOLTAGE"), undefined);
+    assert.equal(attribute(result, "IS_DUAL_SIM"), undefined);
+    assert.equal(attribute(result, "ITEM_CONDITION"), undefined);
+    assert.ok(missing(result, "VOLTAGE"));
+    assert.ok(missing(result, "IS_DUAL_SIM"));
+    assert.ok(missing(result, "ITEM_CONDITION"));
+});
+
+test("ITEM_CONDITION só entra com condição confirmada", () => {
+    const condition = definition("ITEM_CONDITION", {
+        value_type: "list",
+        tags: { required: true },
+        values: [{ id: "2230581", name: "Usado" }]
+    });
+
+    const used = attributeResolver.build({
+        product: { condition: "used" },
+        categoryAttributes: [condition]
+    });
+    assert.deepEqual(attribute(used, "ITEM_CONDITION"), { id: "ITEM_CONDITION", value_id: "2230581" });
+    assert.equal(missing(used, "ITEM_CONDITION"), undefined);
+
+    const unknown = attributeResolver.build({
+        product: {},
+        categoryAttributes: [condition]
+    });
+    assert.equal(attribute(unknown, "ITEM_CONDITION"), undefined);
+    assert.ok(missing(unknown, "ITEM_CONDITION"));
 });

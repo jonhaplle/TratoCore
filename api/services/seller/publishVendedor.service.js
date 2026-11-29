@@ -117,6 +117,55 @@ function normalizeOverrides(attributeOverrides) {
 }
 
 /**
+ * Recupera as respostas já persistidas pela entrevista e combina com as
+ * respostas explícitas desta chamada. A revisão e a validação precisam usar
+ * exatamente a mesma lista.
+ */
+function combineAttributeOverrides(product, attributeOverrides = {}) {
+    const saved = product?.ml_attributes?.entrevista?.atributos;
+    const savedObject = saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
+
+    if (Array.isArray(attributeOverrides)) {
+        const supplied = {};
+        for (const item of attributeOverrides) {
+            if (item?.id) supplied[item.id] = item;
+        }
+        return normalizeOverrides({ ...savedObject, ...supplied });
+    }
+
+    return normalizeOverrides({
+        ...savedObject,
+        ...(attributeOverrides && typeof attributeOverrides === "object" ? attributeOverrides : {})
+    });
+}
+
+/**
+ * Aplica no produto os valores aprovados na revisão antes de montar o
+ * payload. Sem isto a validação poderia usar um título/preço/condição e a
+ * publicação usar outro.
+ */
+function buildProductDraft(product, productOverrides = {}) {
+    const overrides = productOverrides && typeof productOverrides === "object"
+        ? productOverrides
+        : {};
+
+    return {
+        ...product,
+        title: clean(overrides.title) || product.title,
+        description: clean(overrides.description) || product.description,
+        sale_price: Number(overrides.sale_price || product.sale_price || 0),
+        quantity: Math.max(1, Number(overrides.quantity || product.quantity || 1)),
+        condition: clean(overrides.condition) || product.condition,
+        brand: clean(overrides.brand) || product.brand,
+        model: clean(overrides.model) || product.model,
+        line: clean(overrides.line) || product.line,
+        color: clean(overrides.color) || product.color,
+        gtin: clean(overrides.gtin) || product.gtin,
+        ml_category_id: clean(overrides.ml_category_id) || product.ml_category_id
+    };
+}
+
+/**
  * @param {object} params
  * @param {string|number} params.productId
  * @param {object[]|object} [params.attributeOverrides] valores confirmados na revisão
@@ -167,20 +216,7 @@ async function validateSellerListing({
         throw error;
     }
 
-    const productDraft = {
-        ...product,
-        title: clean(productOverrides.title) || product.title,
-        description: clean(productOverrides.description) || product.description,
-        sale_price: Number(productOverrides.sale_price || product.sale_price || 0),
-        condition: clean(productOverrides.condition) || product.condition,
-        quantity: Math.max(1, Number(productOverrides.quantity || product.quantity || 1)),
-        brand: clean(productOverrides.brand) || product.brand,
-        model: clean(productOverrides.model) || product.model,
-        line: clean(productOverrides.line) || product.line,
-        color: clean(productOverrides.color) || product.color,
-        gtin: clean(productOverrides.gtin) || product.gtin,
-        ml_category_id: clean(productOverrides.ml_category_id) || product.ml_category_id
-    };
+    const productDraft = buildProductDraft(product, productOverrides);
 
     await api.getAccessToken();
     const spec = publicationSpec || await specs.resolve(productDraft);
@@ -192,17 +228,7 @@ async function validateSellerListing({
         throw error;
     }
 
-    const savedInterviewOverrides = product.ml_attributes?.entrevista?.atributos &&
-        typeof product.ml_attributes.entrevista.atributos === "object"
-        ? product.ml_attributes.entrevista.atributos
-        : {};
-    const combinedOverrides = {
-        ...savedInterviewOverrides,
-        ...(attributeOverrides && typeof attributeOverrides === "object" && !Array.isArray(attributeOverrides)
-            ? attributeOverrides
-            : {})
-    };
-    const overrides = normalizeOverrides(combinedOverrides);
+    const overrides = combineAttributeOverrides(product, attributeOverrides);
     let item;
     try {
         item = await items.build(
@@ -276,6 +302,7 @@ async function validateSellerListing({
 async function publishSellerListing({
     productId,
     attributeOverrides = [],
+    productOverrides = {},
     descriptionOverride = "",
     dryRun = false,
     publicationSpec = null
@@ -310,8 +337,9 @@ async function publishSellerListing({
 
     await apiService.getAccessToken();
 
-    const spec = publicationSpec || await publicationSpecService.resolve(product);
-    const overrides = normalizeOverrides(attributeOverrides);
+    const productDraft = buildProductDraft(product, productOverrides);
+    const spec = publicationSpec || await publicationSpecService.resolve(productDraft);
+    const overrides = combineAttributeOverrides(product, attributeOverrides);
 
     // A modalidade é a mesma resolvida na preparação e na entrevista.
     // Dimensões só são obrigatórias quando a conta e a categoria confirmam ME2.
@@ -327,7 +355,7 @@ async function publishSellerListing({
     // Monta o payload sem enviar fotos. O item.service já lança
     // ML_MISSING_ATTRIBUTES quando falta algo que o ML exige.
     const item = await itemService.build(
-        product,
+        productDraft,
         pictures,
         spec,
         overrides,

@@ -231,6 +231,108 @@ test("hipóteses deixam de bloquear somente depois de confirmação explícita",
     assert.ok(review.interview.fields.some(item => item.id === "SELLER_PACKAGE_HEIGHT" && item.confirmed));
 });
 
+test("identification enviado pela tela entra na revisão", async () => {
+    const { stubs, itemStub } = makeStubs();
+    const { seller } = load(stubs, itemStub);
+
+    const review = await seller.buildReview({
+        productId: 901,
+        skipPrice: true,
+        identification: { brand: "Infinix", model: "Smart 9", color: "Azul" }
+    });
+
+    assert.equal(review.identification.brand, "Infinix");
+    assert.equal(review.identification.model, "Smart 9");
+    assert.equal(review.identification.color, "Azul");
+});
+
+test("pergunta de marca não é duplicada entre identificação e atributo oficial", async () => {
+    const { stubs, product, itemStub } = makeStubs();
+    stubs["../productService"].getById = async () => ({
+        ...product,
+        brand: "",
+        model: ""
+    });
+    stubs["./identificationVendedor.service"].identify = async () => ({
+        identification: {},
+        seller: { observation: "", condition: "used", working: null, accessories: [], defects: [] },
+        evidence: [],
+        hypotheses: [],
+        questions: [{ field: "brand", question: "Qual é a marca do produto?", options: [] }],
+        confidence: { score: 0, level: "LOW" },
+        images: { supplied: 1, analyzed: 0 },
+        ai: { ok: false, error: "simulado" },
+        warnings: []
+    });
+
+    const { seller } = load(stubs, itemStub);
+    const review = await seller.buildReview({
+        productId: 901,
+        sellerObservation: "Produto usado",
+        overrides: { condition: "used" }
+    });
+
+    const marcas = review.questions.filter(question =>
+        question.attribute_id === "BRAND" || question.field === "brand"
+    );
+
+    assert.equal(marcas.length, 1);
+    assert.equal(marcas[0].attribute_id, "BRAND", "a pergunta oficial com opções deve prevalecer");
+});
+
+test("categoria é resolvida mesmo sem preço; preço continua pendente", async () => {
+    const { stubs, product, itemStub } = makeStubs();
+    stubs["../productService"].getById = async () => ({
+        ...product,
+        title: "Smartphone Infinix Smart 9 Usado",
+        sale_price: 0,
+        brand: "Infinix",
+        model: "Smart 9"
+    });
+
+    const { seller } = load(stubs, itemStub);
+    const review = await seller.buildReview({
+        productId: 901,
+        skipPrice: true,
+        overrides: { condition: "used", brand: "Infinix", model: "Smart 9" }
+    });
+
+    assert.equal(review.category.id, "MLB1055");
+    assert.ok(review.questions.some(question => question.field === "sale_price"));
+});
+
+test("GTIN pendente vira EMPTY_GTIN_REASON na revisão", async () => {
+    const { stubs, itemStub } = makeStubs();
+    stubs["../ml/publicationSpec.service"].resolve = async () => ({
+        category_id: "MLB1055",
+        category: { id: "MLB1055", name: "Celulares", settings: { max_title_length: 60 }, path_from_root: [] },
+        listing_type: { id: "gold_pro" },
+        attributes: [
+            { id: "GTIN", name: "GTIN", value_type: "string", tags: { required: true }, values: [] },
+            {
+                id: "EMPTY_GTIN_REASON",
+                name: "Motivo de GTIN vazio",
+                value_type: "list",
+                tags: { required: true },
+                values: [{ id: "17055160", name: "Não registrado" }]
+            }
+        ],
+        conditionalAttributes: { required_attributes: [] },
+        prediction: { attributes: [] }
+    });
+
+    const { seller } = load(stubs, itemStub);
+    const review = await seller.buildReview({
+        productId: 901,
+        skipPrice: true,
+        overrides: { condition: "used", brand: "Samsung", model: "Galaxy A15" }
+    });
+
+    assert.ok(review.attributes.pending.some(item => item.id === "EMPTY_GTIN_REASON"));
+    assert.ok(!review.attributes.pending.some(item => item.id === "GTIN"));
+    assert.ok(review.questions.some(item => item.attribute_id === "EMPTY_GTIN_REASON"));
+});
+
 test("publicar sem aprovação explícita é recusado", async () => {
     const { stubs, itemStub, calls } = makeStubs();
     const { seller } = load(stubs, itemStub);
@@ -277,6 +379,9 @@ test("publicação aprovada valida, envia foto uma vez e retorna link e ID", asy
     assert.deepEqual(calls.buildOverrides, [
         { id: "CARRIER", value_id: "1", value_name: "Desbloqueado" }
     ]);
+    assert.equal(calls.buildProduct.title, "Samsung Galaxy A15 128GB Usado");
+    assert.equal(calls.buildProduct.sale_price, 800);
+    assert.equal(calls.buildProduct.condition, "used");
 });
 
 test("dry run não envia fotos nem cria anúncio", async () => {
@@ -296,6 +401,87 @@ test("dry run não envia fotos nem cria anúncio", async () => {
     assert.equal(calls.publishItem, 0);
     assert.equal(calls.validate, 0);
     assert.equal(result.item.category_id, "MLB1055");
+});
+
+test("publicação usa as respostas persistidas e os valores aprovados", async () => {
+    const { stubs, product, itemStub, calls } = makeStubs();
+    stubs["../productService"].getById = async () => ({
+        ...product,
+        ml_attributes: {
+            entrevista: {
+                atributos: {
+                    CARRIER: { value_id: "1", value_name: "Desbloqueado" }
+                }
+            }
+        }
+    });
+
+    const { seller } = load(stubs, itemStub);
+    const result = await seller.publish({
+        productId: 901,
+        approve: true,
+        dryRun: true,
+        overrides: {
+            title: "Samsung Galaxy A15 128GB Usado",
+            sale_price: 800,
+            condition: "used"
+        },
+        identification: { brand: "Samsung", model: "Galaxy A15" }
+    });
+
+    assert.equal(result.dryRun, true);
+    assert.equal(calls.buildProduct.title, "Samsung Galaxy A15 128GB Usado");
+    assert.equal(calls.buildProduct.sale_price, 800);
+    assert.deepEqual(calls.buildOverrides, [
+        { id: "CARRIER", value_id: "1", value_name: "Desbloqueado" }
+    ]);
+});
+
+test("payload de publicação e payload validado recebem os mesmos dados", async () => {
+    const { stubs, itemStub } = makeStubs();
+    const builds = [];
+    const originalBuild = itemStub.build;
+    itemStub.build = async function(productArg, pictures, spec, overrides, shipping, options) {
+        builds.push({
+            title: productArg.title,
+            sale_price: productArg.sale_price,
+            condition: productArg.condition,
+            overrides
+        });
+        return originalBuild.call(this, productArg, pictures, spec, overrides, shipping, options);
+    };
+
+    const { seller } = load(stubs, itemStub);
+    const overrides = {
+        title: "Samsung Galaxy A15 128GB Usado",
+        sale_price: 800,
+        condition: "used"
+    };
+    const identification = { brand: "Samsung", model: "Galaxy A15" };
+    const attributeOverrides = [{ id: "CARRIER", value_id: "1", value_name: "Desbloqueado" }];
+
+    await seller.publish({
+        productId: 901,
+        approve: true,
+        dryRun: true,
+        overrides,
+        identification,
+        attributeOverrides
+    });
+    await seller.validate({
+        productId: 901,
+        productOverrides: {
+            title: overrides.title,
+            sale_price: overrides.sale_price,
+            condition: overrides.condition,
+            brand: identification.brand,
+            model: identification.model
+        },
+        attributeOverrides
+    });
+
+    assert.equal(builds.length, 2);
+    assert.deepEqual(builds[0], builds[1]);
 });
 
 test("validação do ML com atributo faltando vira pedido de informação, sem publicar", async () => {

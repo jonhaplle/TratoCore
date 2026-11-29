@@ -82,13 +82,20 @@ function numberUnitValue(definition, raw) {
     const given = (match[2] || "").toUpperCase();
 
     // O Mercado Livre espera a unidade exatamente como declarada na
-    // categoria ("g" e nÃ£o "G", "cm" e nÃ£o "CM").
-    const unit = normalizeUnit(given, definition);
+    // categoria ("g" e nÃ£o "G", "cm" e nÃ£o "CM"). O vendedor pode informar
+    // peso em kg; convertemos para g antes de comparar com a lista oficial.
+    let unit = normalizeUnit(given, definition);
+    let number = Number(match[1].replace(",", "."));
+
+    if (definition.id === "SELLER_PACKAGE_WEIGHT" && unit.toLowerCase() === "kg") {
+        number *= 1000;
+        unit = "g";
+    }
 
     if (!unit) return null;
     if (allowed.length && !allowed.map(item => item.toUpperCase()).includes(unit.toUpperCase())) return null;
 
-    return { value_struct: { number: Number(match[1].replace(",", ".")), unit } };
+    return { value_struct: { number, unit } };
 }
 
 /** Devolve a unidade com a grafia oficial da categoria. */
@@ -139,10 +146,18 @@ function overrideValue(definition, override) {
     }
 
     if (override.value_struct?.number != null && override.value_struct?.unit) {
+        let number = Number(override.value_struct.number);
+        let unit = normalizeUnit(override.value_struct.unit, definition);
+
+        if (definition.id === "SELLER_PACKAGE_WEIGHT" && unit.toLowerCase() === "kg") {
+            number *= 1000;
+            unit = "g";
+        }
+
         return {
             value_struct: {
-                number: Number(override.value_struct.number),
-                unit: normalizeUnit(override.value_struct.unit, definition)
+                number,
+                unit
             }
         };
     }
@@ -290,7 +305,7 @@ function buildRequirements({
         SELLER_PACKAGE_HEIGHT: { name: "Altura da embalagem (cm)", unidade: "cm" },
         SELLER_PACKAGE_WIDTH: { name: "Largura da embalagem (cm)", unidade: "cm" },
         SELLER_PACKAGE_LENGTH: { name: "Comprimento da embalagem (cm)", unidade: "cm" },
-        SELLER_PACKAGE_WEIGHT: { name: "Peso da embalagem (g)", unidade: "g" }
+        SELLER_PACKAGE_WEIGHT: { name: "Peso da embalagem (g ou kg)", unidade: "g" }
     };
 
     const packageDefinitions = PACKAGE_ATTRIBUTES.map(id => {

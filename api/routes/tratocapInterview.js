@@ -169,9 +169,24 @@ function montarPerguntas(review) {
     }));
 }
 
+function chaveAtributoPergunta(pergunta) {
+    const raw = String(pergunta?.atributo_id || pergunta?.campo || "")
+        .replace(/^(?:attribute:|confirm_attribute:)/i, "")
+        .trim();
+    const aliases = {
+        brand: "BRAND",
+        model: "MODEL",
+        condition: "ITEM_CONDITION",
+        capacity: "CAPACITY",
+        color: "COLOR",
+        working: "WORKING"
+    };
+    return aliases[raw.toLowerCase()] || raw;
+}
+
 function adicionarPendenciasOficiais(perguntas, missing = []) {
     const resultado = [...perguntas];
-    const existentes = new Set(resultado.map(item => item.atributo_id).filter(Boolean));
+    const existentes = new Set(resultado.map(item => chaveAtributoPergunta(item)).filter(Boolean));
 
     for (const item of missing || []) {
         const id = String(item?.id || "").trim();
@@ -199,8 +214,18 @@ function adicionarPendenciasOficiais(perguntas, missing = []) {
 
 async function validarSemInterromper(productId, review = null) {
     try {
+        const attributeOverrides = (review?.attributes?.filled || [])
+            .filter(item => item?.id)
+            .map(item => ({
+                id: item.id,
+                value_id: item.value_id,
+                value_name: item.value_name,
+                value_struct: item.value_struct
+            }));
+
         const resultado = await sellerListing.validate({
             productId,
+            attributeOverrides,
             productOverrides: review ? {
                 title: review.title?.value,
                 description: review.description?.value,
@@ -439,12 +464,25 @@ router.post("/answers", requireSyncKey, async (req, res) => {
 
             const valorTexto = String(resposta?.valor ?? "").trim();
             const valorId = String(resposta?.opcao_id ?? "").trim();
+            const valorStruct = resposta?.valor_struct || resposta?.value_struct;
 
-            if (!valorTexto && !valorId) continue;
+            if (!valorTexto && !valorId && !valorStruct) continue;
 
-            attributeOverrides[id] = valorId
-                ? { id, value_id: valorId, value_name: valorTexto || valorId }
-                : { id, value_name: valorTexto };
+            const entrada = { id };
+            if (valorId) {
+                entrada.value_id = valorId;
+                entrada.value_name = valorTexto || valorId;
+            } else if (valorTexto) {
+                entrada.value_name = valorTexto;
+            }
+            if (valorStruct?.number != null && valorStruct?.unit) {
+                entrada.value_struct = {
+                    number: Number(valorStruct.number),
+                    unit: String(valorStruct.unit)
+                };
+            }
+
+            attributeOverrides[id] = entrada;
         }
 
         if (!Object.keys(attributeOverrides).length && !body.observacao) {
@@ -533,6 +571,12 @@ function normalizarParaJson(overrides) {
             value_id: valor.value_id || null,
             value_name: valor.value_name || ""
         };
+        if (valor.value_struct?.number != null && valor.value_struct?.unit) {
+            saida[id].value_struct = {
+                number: Number(valor.value_struct.number),
+                unit: String(valor.value_struct.unit)
+            };
+        }
     }
 
     return saida;

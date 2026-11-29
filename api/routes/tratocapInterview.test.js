@@ -589,6 +589,25 @@ test("respostas em etapas: POST mantém confirmações anteriores ao salvar uma 
     assert.equal(saved.MODEL.value_name, "Galaxy A16");
 });
 
+test("resposta estruturada preserva value_struct", async () => {
+    const { stubs, estado } = criarStubs({ produto: PRODUTO, review: reviewSmartphone() });
+    const router = carregar(stubs);
+    const r = await comChave(() => chamar(router, "POST", "/answers", {
+        body: {
+            album: "album-estruturado",
+            respostas: [{
+                atributo_id: "SELLER_PACKAGE_HEIGHT",
+                valor_struct: { number: 10, unit: "cm" }
+            }]
+        },
+        ...autorizado()
+    }));
+
+    assert.equal(r.status, 200);
+    const saved = estado.updates[0].dados.ml_attributes.entrevista.atributos.SELLER_PACKAGE_HEIGHT;
+    assert.deepEqual(saved.value_struct, { number: 10, unit: "cm" });
+});
+
 test("validação oficial: pendência do ML vira pergunta obrigatória na entrevista", async () => {
     const { stubs, estado } = criarStubs({
         produto: PRODUTO,
@@ -621,4 +640,20 @@ test("resposta nova dispara validação oficial depois da persistência", async 
     assert.equal(r.corpo.validacao_ml.valid, true);
     assert.equal(estado.validationCalls.length, 1);
     assert.equal(estado.updates.length, 1);
+});
+
+test("validação recebe os atributos que o review considera preenchidos", async () => {
+    const review = reviewSmartphone();
+    review.attributes = {
+        filled: [{ id: "MANUFACTURER", value_name: "Infinix" }],
+        pending: []
+    };
+    const { stubs, estado } = criarStubs({ produto: PRODUTO, review });
+    const router = carregar(stubs);
+    const r = await comChave(() => chamar(router, "GET", "/interview/album-atributos", autorizado()));
+
+    assert.equal(r.status, 200);
+    assert.deepEqual(estado.validationCalls[0].attributeOverrides, [
+        { id: "MANUFACTURER", value_id: undefined, value_name: "Infinix", value_struct: undefined }
+    ]);
 });

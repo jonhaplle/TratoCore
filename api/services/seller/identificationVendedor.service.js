@@ -11,7 +11,9 @@
 // escolhe "usado" ou "novo" sozinha.
 
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
+const { pipeline } = require("node:stream/promises");
 const { analisarImagem } = require("../local-ai.service");
 const localVision = require("../localVision.service");
 const geminiHealth = require("../geminiHealth.service");
@@ -175,6 +177,52 @@ function readImageAsBase64(source) {
     };
 }
 
+/**
+ * Materializa uma imagem que existe somente no Google Drive.
+ *
+ * A leitura continua sendo feita pelo serviço de storage já usado no upload
+ * de fotos (`picture.service`/OAuth/legado). O arquivo temporário só existe
+ * durante a análise e é removido no fim.
+ */
+async function readDriveImageAsBase64(image, getDriveFileStream = null) {
+    const fileId = clean(image?.drive_file_id);
+    if (!fileId) return null;
+
+    const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "tratocore-drive-"));
+    const absolute = path.join(dir, "foto.jpg");
+
+    try {
+        const readStream = getDriveFileStream
+            || require("../ml/picture.service").getDriveFileStream;
+        const stream = await readStream(fileId);
+
+        if (Buffer.isBuffer(stream)) {
+            await fs.promises.writeFile(absolute, stream);
+        } else {
+            await pipeline(stream, fs.createWriteStream(absolute));
+        }
+
+        const stat = await fs.promises.stat(absolute);
+        if (!stat.isFile() || stat.size === 0) {
+            throw new Error("O Google Drive retornou uma imagem vazia.");
+        }
+        if (stat.size > LIMITS.maxFileBytes) {
+            throw new Error("A imagem do Google Drive excede o limite de análise.");
+        }
+
+        return {
+            absolute,
+            mime: clean(image?.mime_type) || "image/jpeg",
+            base64: fs.readFileSync(absolute, "base64"),
+            bytes: stat.size,
+            cleanup: () => fs.promises.rm(dir, { recursive: true, force: true }).catch(() => {})
+        };
+    } catch (error) {
+        await fs.promises.rm(dir, { recursive: true, force: true }).catch(() => {});
+        throw error;
+    }
+}
+
 function normalizeLocalPath(url) {
     const text = clean(url);
     if (!text) return null;
@@ -198,16 +246,27 @@ function normalizeLocalPath(url) {
  * @param {string}   [params.imageUrl] foto avulsa (fluxo antigo)
  * @param {string}   [params.sellerObservation]
  */
-async function identify({ images = [], imageUrl = "", sellerObservation = "" } = {}) {
+async function identify({ images = [], imageUrl = "", sellerObservation = "", dependencies = {} } = {}) {
     const declarations = parseSellerDeclarations(sellerObservation);
 
+    const imageList = Array.isArray(images) ? images : [];
+    const totalImages = imageList.length + (!imageList.length && imageUrl ? 1 : 0);
     const sources = [];
-    for (const image of Array.isArray(images) ? images : []) {
+    const driveImages = [];
+
+    for (const image of imageList.slice(0, LIMITS.maxImages)) {
         const candidate = normalizeLocalPath(image?.original_url || image?.path || image?.source);
-        if (candidate) sources.push(candidate);
-        if (sources.length >= LIMITS.maxImages) break;
+        if (candidate && fs.existsSync(candidate)) {
+            sources.push(candidate);
+        } else if (image?.drive_file_id) {
+            // Sem arquivo local, a foto ainda pode ser lida do Drive.
+            driveImages.push(image);
+        } else if (candidate) {
+            sources.push(candidate);
+        }
     }
-    if (!sources.length && imageUrl) {
+
+    if (!imageList.length && imageUrl) {
         const candidate = normalizeLocalPath(imageUrl);
         if (candidate) sources.push(candidate);
     }
@@ -219,13 +278,25 @@ async function identify({ images = [], imageUrl = "", sellerObservation = "" } =
 
     const warnings = [];
 
+    for (const image of driveImages) {
+        if (readable.length >= LIMITS.maxImages) break;
+        try {
+            const driveImage = await readDriveImageAsBase64(image, dependencies.getDriveFileStream);
+            if (driveImage) readable.push(driveImage);
+        } catch (error) {
+            warnings.push(
+                `Não foi possível ler uma foto do Google Drive: ${String(error.message || error).slice(0, 160)}`
+            );
+        }
+    }
+
     if (!readable.length) {
         warnings.push(
             "Não recebi as fotos como arquivos do servidor; a identificação usará apenas a observação do vendedor."
         );
     }
 
-    if (sources.length > LIMITS.maxImages) {
+    if (totalImages > LIMITS.maxImages) {
         warnings.push(`Apenas as ${LIMITS.maxImages} primeiras fotos foram analisadas.`);
     }
 
@@ -382,6 +453,17 @@ async function identify({ images = [], imageUrl = "", sellerObservation = "" } =
         identification.product_type = catalogEntry.product_type;
     }
 
+    const imagesInfo = {
+        supplied: totalImages,
+        analyzed: readable.length
+    };
+
+    for (const item of readable) {
+        if (typeof item.cleanup === "function") {
+            await item.cleanup();
+        }
+    }
+
     return {
         identification,
         seller: {
@@ -400,10 +482,7 @@ async function identify({ images = [], imageUrl = "", sellerObservation = "" } =
         confidence: analysis?.confidence
             ? { score: Number(analysis.confidence.score || 0), level: String(analysis.confidence.level || "LOW") }
             : { score: 0, level: "LOW" },
-        images: {
-            supplied: sources.length,
-            analyzed: readable.length
-        },
+        images: imagesInfo,
         ai: {
             ok: Boolean(analysis),
             provider: aiProvider,
