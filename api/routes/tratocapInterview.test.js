@@ -11,7 +11,7 @@ const routesPath = require.resolve("./tratocapInterview");
 // ------------------------------------------------------------------
 
 function criarStubs({ produto, review, importAlbums }) {
-    const estado = { updates: [], produtos: produto ? [produto] : [] };
+    const estado = { updates: [], reviewCalls: [], produtos: produto ? [produto] : [] };
 
     const stubs = {
         "../services/productService": {
@@ -27,8 +27,9 @@ function criarStubs({ produto, review, importAlbums }) {
             }
         },
         "../services/seller/sellerListing.service": {
-            async buildReview() {
-                return typeof review === "function" ? review() : review;
+            async buildReview(params) {
+                estado.reviewCalls.push(params);
+                return typeof review === "function" ? review(params) : review;
             }
         },
         // O middleware agora consulta dispositivos pareados antes da chave global.
@@ -530,4 +531,56 @@ test("segurança: rotas não publicam anúncio", () => {
 
     assert.ok(!/publishItem|sellerListing\.publish|publishSellerListing/.test(src), "não publica");
     assert.ok(!/googleDrive|OAuth/.test(src), "não toca em OAuth/Drive");
+});
+
+
+test("retomada: GET reaplica respostas já salvas e devolve os valores ao TratoCap", async () => {
+    const comRespostas = {
+        ...PRODUTO,
+        ml_attributes: {
+            entrevista: {
+                album: "album-retomada",
+                atributos: {
+                    BRAND: { value_id: "Samsung", value_name: "Samsung" },
+                    MODEL: { value_name: "Galaxy A16" }
+                }
+            }
+        }
+    };
+    const { stubs, estado } = criarStubs({ produto: comRespostas, review: reviewSmartphone() });
+    const router = carregar(stubs);
+    const r = await comChave(() => chamar(router, "GET", "/interview/album-retomada", autorizado()));
+
+    assert.equal(r.status, 200);
+    assert.equal(r.corpo.respostas_salvas.BRAND.value_name, "Samsung");
+    assert.equal(estado.reviewCalls[0].attributeOverrides.MODEL.value_name, "Galaxy A16");
+});
+
+test("respostas em etapas: POST mantém confirmações anteriores ao salvar uma nova", async () => {
+    const comRespostaAnterior = {
+        ...PRODUTO,
+        ml_attributes: {
+            entrevista: {
+                atributos: {
+                    BRAND: { value_id: null, value_name: "Samsung" }
+                }
+            }
+        }
+    };
+    const { stubs, estado } = criarStubs({ produto: comRespostaAnterior, review: reviewSmartphone() });
+    const router = carregar(stubs);
+    const r = await comChave(() => chamar(router, "POST", "/answers", {
+        body: {
+            album: "album-retomada",
+            respostas: [{ atributo_id: "MODEL", valor: "Galaxy A16" }]
+        },
+        ...autorizado()
+    }));
+
+    assert.equal(r.status, 200);
+    assert.equal(estado.reviewCalls[0].attributeOverrides.BRAND.value_name, "Samsung");
+    assert.equal(estado.reviewCalls[0].attributeOverrides.MODEL.value_name, "Galaxy A16");
+    const saved = estado.updates[0].dados.ml_attributes.entrevista.atributos;
+    assert.equal(saved.BRAND.value_name, "Samsung");
+    assert.equal(saved.MODEL.value_name, "Galaxy A16");
 });
