@@ -216,7 +216,7 @@ module.exports.publish = async (productId, attributeOverrides = {}) => {
     const item = await itemService.build(
         product,
         pictures,
-        publicationSpec,
+        buildSpec,
         effectiveAttributeOverrides,
         shipping,
         { requirePackageDimensions }
@@ -247,7 +247,7 @@ module.exports.publish = async (productId, attributeOverrides = {}) => {
     try {
         validation = await apiService.validateItem(item);
     } catch (error) {
-        const missing = extractMissingFromValidation(error, publicationSpec);
+        const missing = extractMissingFromValidation(error, publicationSpec, product);
         if (missing.length) {
             throw missingError(missing, "O Mercado Livre ainda exige estas informações.");
         }
