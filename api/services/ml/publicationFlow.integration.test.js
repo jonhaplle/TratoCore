@@ -55,7 +55,9 @@ function createBackend({ validationErrors = [
     ];
     const apiService = {
         async getAccessToken() {},
-        async getMe() { return {}; },
+        async getMe() { return { id: 7 }; },
+        async getShippingPreferences() { return { modes: ["me1"] }; },
+        async getCategoryShippingPreferences() { return { logistics: [{ mode: "me1" }] }; },
         async validateItem(item) {
             calls.events.push("validate");
             calls.validationPayloads.push(structuredClone(item));
