@@ -7,6 +7,7 @@ const { findCatalogMatch } = require("./catalog.service");
 const mlApi = require("./ml/api.service");
 const publicationSpecService = require("./ml/publicationSpec.service");
 const attributeResolver = require("./ml/attributeResolver.service");
+const shippingService = require("./ml/shipping.service");
 
 function median(values) {
     const sorted = values.filter(value => Number.isFinite(value) && value > 0).sort((a, b) => a - b);
@@ -87,58 +88,99 @@ async function prepare(productId, sellerObservation = "") {
 
     let category = null;
     let categoryAttributes = [];
-    try {
-        const predictions = await mlApi.predictCategory(title);
-        for (const candidate of predictions || []) {
-            if (!candidate?.category_id) continue;
-            const candidateCategory = await mlApi.getCategory(candidate.category_id);
-            if (!Array.isArray(candidateCategory.children_categories) || candidateCategory.children_categories.length === 0) {
-                category = candidateCategory;
-                categoryAttributes = await mlApi.getCategoryAttributes(candidateCategory.id);
-                break;
-            }
-        }
-    } catch (error) {
-        console.warn("[ListingPreparation] Categoria/atributos ainda pendentes:", error.message);
-    }
+    let publicationSpec = null;
+    let shipping = null;
+    let attributeResolutionError = null;
+    const effectivePrice = Number(suggestedPrice || product.sale_price || 0);
+    const currentDraft = {
+        ...product,
+        title,
+        description,
+        sale_price: effectivePrice,
+        condition: "used"
+    };
 
+    // Respostas confirmadas da entrevista têm precedência sobre a análise
+    // visual. A reanálise não pode apagar decisões explícitas do vendedor.
+    const previousAttributes = product.ml_attributes && typeof product.ml_attributes === "object"
+        ? product.ml_attributes
+        : {};
     const attributes = {
-        ...(product.ml_attributes && !Array.isArray(product.ml_attributes) ? product.ml_attributes : {}),
         ...(analysis.attributes || {}),
+        ...previousAttributes,
         _preparation: {
             condition: "used",
-            category_id: category?.id || null,
-            category_name: category?.name || null,
+            category_id: null,
+            category_name: null,
             price_research: priceResearch,
             analyzed_at: new Date().toISOString()
         }
     };
-    let requiredMissing = [];
-    if (category) {
+    const savedOverrides = attributes.entrevista?.atributos &&
+        typeof attributes.entrevista.atributos === "object"
+        ? attributes.entrevista.atributos
+        : {};
+
+    if (effectivePrice > 0) {
         try {
-            const effectivePrice = Number(suggestedPrice || product.sale_price || 0);
-            const currentDraft = {
-                ...product, title, description, sale_price: effectivePrice,
-                condition: "used", ml_category_id: category.id, ml_attributes: attributes
-            };
-            let conditionalAttributes = [];
-            let prediction = null;
-            if (effectivePrice > 0) {
-                const spec = await publicationSpecService.resolve(currentDraft);
-                conditionalAttributes = spec.conditionalAttributes?.required_attributes || [];
-                prediction = spec.prediction;
+            publicationSpec = await publicationSpecService.resolve(currentDraft);
+            category = publicationSpec.category || null;
+            categoryAttributes = publicationSpec.attributes || [];
+            if (category?.id) {
+                shipping = await shippingService.resolveShipping(mlApi, category.id);
             }
+        } catch (error) {
+            attributeResolutionError = error.message;
+            console.warn("[ListingPreparation] Especificação oficial ainda pendente:", error.message);
+        }
+    } else {
+        attributeResolutionError = "Preço válido pendente para consultar a especificação oficial.";
+    }
+
+    let requiredMissing = [];
+    if (category && publicationSpec && shipping?.mode) {
+        try {
             const resolved = attributeResolver.build({
-                product: currentDraft, categoryAttributes, conditionalAttributes, prediction
+                product: {
+                    ...currentDraft,
+                    ml_category_id: category.id,
+                    ml_attributes: attributes
+                },
+                categoryAttributes,
+                conditionalAttributes: publicationSpec.conditionalAttributes?.required_attributes || [],
+                prediction: publicationSpec.prediction,
+                overrides: savedOverrides,
+                requirePackageDimensions: shipping.mode === "me2"
             });
             requiredMissing = resolved.missing;
             for (const attribute of resolved.attributes) {
-                attributes[attribute.id] = { value_id: attribute.value_id, value_name: attribute.value_name, value_struct: attribute.value_struct };
+                attributes[attribute.id] = {
+                    value_id: attribute.value_id,
+                    value_name: attribute.value_name,
+                    value_struct: attribute.value_struct
+                };
             }
         } catch (error) {
-            console.warn("[ListingPreparation] Atributos condicionais aguardam revisão:", error.message);
+            attributeResolutionError = error.message;
+            console.warn("[ListingPreparation] Resolução de atributos pendente:", error.message);
         }
+    } else if (category && !shipping?.mode) {
+        attributeResolutionError = "Modalidade de envio do Mercado Livre não confirmada.";
     }
+
+    attributes._preparation.category_id = category?.id || null;
+    attributes._preparation.category_name = category?.name || null;
+
+    const readinessIssues = [];
+    if (!title) readinessIssues.push("Título pendente.");
+    if (!description) readinessIssues.push("Descrição pendente.");
+    if (!(effectivePrice > 0)) readinessIssues.push("Preço válido pendente.");
+    if (!publicationSpec || !category || !categoryAttributes.length) {
+        readinessIssues.push("Especificação oficial de categoria e atributos do Mercado Livre não confirmada.");
+    }
+    if (!shipping?.mode) readinessIssues.push("Modalidade de envio do Mercado Livre não confirmada.");
+    if (attributeResolutionError) readinessIssues.push(attributeResolutionError);
+    if (requiredMissing.length) readinessIssues.push("Existem atributos obrigatórios pendentes.");
 
     const updated = await ProductService.update(productId, {
         ...product,
@@ -146,12 +188,12 @@ async function prepare(productId, sellerObservation = "") {
         description,
         sale_price: suggestedPrice || product.sale_price || 0,
         product_type: analysis.product_type || product.product_type || "",
-        brand: analysis.brand || product.brand || "",
-        line: analysis.line || product.line || "",
-        model: analysis.model || product.model || "",
-        generation: analysis.generation || product.generation || "",
-        version: analysis.version || product.version || "",
-        color: analysis.color || product.color || "",
+        brand: product.brand || analysis.brand || "",
+        line: product.line || analysis.line || "",
+        model: product.model || analysis.model || "",
+        generation: product.generation || analysis.generation || "",
+        version: product.version || analysis.version || "",
+        color: product.color || analysis.color || "",
         condition: "used",
         ai_confidence: Number(analysis.confidence || 0),
         ml_attributes: attributes,
@@ -162,7 +204,9 @@ async function prepare(productId, sellerObservation = "") {
         success: true,
         product: updated,
         preparation: {
-            status: title && description ? "ready_for_review" : "needs_review",
+            status: readinessIssues.length === 0 ? "ready_for_review" : "needs_review",
+            readiness_issues: readinessIssues,
+            shipping_mode: shipping?.mode || null,
             condition: "used",
             category_id: category?.id || null,
             category_name: category?.name || null,
