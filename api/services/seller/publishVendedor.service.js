@@ -21,6 +21,7 @@ const apiService = require("../ml/api.service");
 const tokenService = require("../ml/token.service");
 const mlProductService = require("../ml/mlProduct.service");
 const attributeRequirements = require("../ml/attributeRequirements.service");
+const publicationSpecService = require("../ml/publicationSpec.service");
 const shippingService = require("../ml/shipping.service");
 
 function clean(value) {
@@ -269,7 +270,7 @@ async function publishSellerListing({
 
     await apiService.getAccessToken();
 
-    const spec = publicationSpec || await require("../ml/publicationSpec.service").resolve(product);
+    const spec = publicationSpec || await publicationSpecService.resolve(product);
     const overrides = normalizeOverrides(attributeOverrides);
 
     // A modalidade é a mesma resolvida na preparação e na entrevista.
