@@ -219,6 +219,15 @@ async function validateSellerListing({ productId, attributeOverrides = [], publi
                 message: "O Mercado Livre ainda exige estas informações."
             };
         }
+        if (isOnlyWarnings(error)) {
+            return {
+                valid: true,
+                validation: { warnings: attributeRequirements.extractValidationCauses(error) },
+                category: { id: spec.category_id, name: spec.category?.name || "" },
+                shipping: { mode: shipping.mode },
+                attributes_checked: (item.attributes || []).map(attribute => attribute.id)
+            };
+        }
         if (isPictureOnlyValidationError(error)) {
             return {
                 valid: true,
