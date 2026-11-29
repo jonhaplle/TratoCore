@@ -263,6 +263,13 @@ router.get("/interview/:album", requireSyncKey, async (req, res) => {
             });
         }
 
+        const respostasSalvas = produto.ml_attributes?.entrevista?.atributos &&
+            typeof produto.ml_attributes.entrevista.atributos === "object"
+            ? produto.ml_attributes.entrevista.atributos
+            : {};
+
+        // buildReview recupera automaticamente as respostas persistidas no
+        // produto e as aplica antes de montar as perguntas restantes.
         const review = await sellerListing.buildReview({
             productId: produto.id,
             skipAi: false,
@@ -281,6 +288,7 @@ router.get("/interview/:album", requireSyncKey, async (req, res) => {
                 categoria_nome: review.category?.name || null
             },
             perguntas,
+            respostas_salvas: respostasSalvas,
             resumo: {
                 total: perguntas.length,
                 obrigatorias: perguntas.filter(p => p.tipo === "obrigatoria").length,
