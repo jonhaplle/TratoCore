@@ -110,6 +110,103 @@ function normalizeOverrides(attributeOverrides) {
  * @param {object} [params.publicationSpec]              ficha já resolvida (evita consultar de novo)
  * @param {boolean} [params.skipValidation]              pula /items/validate
  */
+/**
+ * Valida o anúncio com a API oficial sem enviar fotos nem criar item.
+ * Retorna pendências estruturadas para a entrevista; a publicação continua
+ * sendo uma ação separada, protegida por aprovação explícita.
+ */
+async function validateSellerListing({ productId, attributeOverrides = [], publicationSpec = null } = {}) {
+    const product = await productService.getById(productId);
+    if (!product) {
+        const error = new Error("Produto não encontrado.");
+        error.status = 404;
+        throw error;
+    }
+    if (product.ml_item_id) {
+        const error = new Error(`Este produto já está publicado no Mercado Livre (${product.ml_item_id}).`);
+        error.status = 409;
+        throw error;
+    }
+
+    const pictures = (await productImageService.getByProductId(productId) || [])
+        .filter(picture => picture.selected_for_ml !== false);
+    if (!pictures.length) {
+        return { valid: false, code: "ML_MISSING_PICTURES", missing: [], message: "Selecione ao menos uma foto." };
+    }
+    if (pictures.length > 10) {
+        const error = new Error("O Mercado Livre permite no máximo 10 imagens por anúncio.");
+        error.status = 422;
+        throw error;
+    }
+
+    await apiService.getAccessToken();
+    const spec = publicationSpec || await require("../ml/publicationSpec.service").resolve(product);
+    const shipping = await shippingService.resolveShipping(apiService, spec.category_id);
+    if (!shipping?.mode) {
+        const error = new Error("Não foi possível confirmar a modalidade de envio do Mercado Livre.");
+        error.status = 422;
+        error.code = "ML_SHIPPING_UNRESOLVED";
+        throw error;
+    }
+
+    const overrides = normalizeOverrides(attributeOverrides);
+    let item;
+    try {
+        item = await itemService.build(
+            product,
+            pictures,
+            spec,
+            overrides,
+            shipping,
+            { skipPictureUpload: true, requirePackageDimensions: shipping.mode === "me2" }
+        );
+    } catch (error) {
+        if (error.code === "ML_MISSING_ATTRIBUTES" || Array.isArray(error.missing)) {
+            return {
+                valid: false,
+                code: "ML_MISSING_ATTRIBUTES",
+                missing: error.missing || [],
+                message: error.message
+            };
+        }
+        throw error;
+    }
+
+    try {
+        const validation = await apiService.validateItem(item);
+        return {
+            valid: true,
+            validation,
+            category: { id: spec.category_id, name: spec.category?.name || "" },
+            shipping: { mode: shipping.mode },
+            attributes_checked: (item.attributes || []).map(attribute => attribute.id)
+        };
+    } catch (error) {
+        const missingIds = attributeRequirements.extractMissingIdsFromValidation(error);
+        const missing = missingIds.length
+            ? attributeRequirements.buildMissing(spec, missingIds)
+            : [];
+        if (missing.length) {
+            return {
+                valid: false,
+                code: "ML_MISSING_ATTRIBUTES",
+                missing,
+                message: "O Mercado Livre ainda exige estas informações."
+            };
+        }
+        if (isPictureOnlyValidationError(error)) {
+            return {
+                valid: true,
+                validation: { notes: "A validação de atributos passou; a validação final das fotos ocorre após aprovação." },
+                category: { id: spec.category_id, name: spec.category?.name || "" },
+                shipping: { mode: shipping.mode },
+                attributes_checked: (item.attributes || []).map(attribute => attribute.id)
+            };
+        }
+        throw error;
+    }
+}
+
 async function publishSellerListing({
     productId,
     attributeOverrides = [],
@@ -269,5 +366,6 @@ async function publishSellerListing({
 
 module.exports = {
     publishSellerListing,
+    validateSellerListing,
     normalizeOverrides
 };
