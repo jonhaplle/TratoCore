@@ -225,13 +225,22 @@ async function buildReview({
     identification = {},
     sellerObservation = "",
     overrides = {},
-    attributeOverrides = {},
+    attributeOverrides: suppliedAttributeOverrides = {},
     images = null,
     skipAi = false,
     skipPrice = false
 } = {}) {
     const context = productId ? await loadProductInputs(productId) : { product: null, pictures: [] };
     const { product } = context;
+
+    // Respostas confirmadas no TratoCap são a fonte persistente de overrides.
+    // Uma nova análise visual nunca pode apagá-las; valores enviados nesta
+    // chamada só substituem os anteriores quando o vendedor os altera.
+    const savedInterviewAttributes = product?.ml_attributes?.entrevista?.atributos;
+    const attributeOverrides = {
+        ...(savedInterviewAttributes && typeof savedInterviewAttributes === "object" ? savedInterviewAttributes : {}),
+        ...(suppliedAttributeOverrides && typeof suppliedAttributeOverrides === "object" ? suppliedAttributeOverrides : {})
+    };
 
     const pictures = Array.isArray(images) && images.length
         ? images
