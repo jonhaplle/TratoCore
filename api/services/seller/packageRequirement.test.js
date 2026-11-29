@@ -48,7 +48,8 @@ function stubsBase(optionsRecebidas) {
         "../ml/api.service": {
             async getAccessToken() { return "token"; },
             async getMe() { return { id: 1 }; },
-            async getShippingPreferences() { return { modes: ["me2"] }; }
+            async getShippingPreferences() { return { modes: ["me2"] }; },
+            async getCategoryShippingPreferences() { return { logistics: [{ mode: "me2" }] }; }
         },
         "../ml/mlProduct.service": { async savePublication() {} },
         "../ml/publicationSpec.service": {
