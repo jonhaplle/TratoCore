@@ -115,7 +115,7 @@ function normalizeOverrides(attributeOverrides) {
  * Retorna pendências estruturadas para a entrevista; a publicação continua
  * sendo uma ação separada, protegida por aprovação explícita.
  */
-async function validateSellerListing({ productId, attributeOverrides = [], publicationSpec = null } = {}) {
+async function validateSellerListing({ productId, attributeOverrides = [], publicationSpec = null, productOverrides = {} } = {}) {
     const product = await productService.getById(productId);
     if (!product) {
         const error = new Error("Produto não encontrado.");
@@ -140,7 +140,7 @@ async function validateSellerListing({ productId, attributeOverrides = [], publi
     }
 
     await apiService.getAccessToken();
-    const spec = publicationSpec || await require("../ml/publicationSpec.service").resolve(product);
+    const spec = publicationSpec || await require("../ml/publicationSpec.service").resolve(productDraft);
     const shipping = await shippingService.resolveShipping(apiService, spec.category_id);
     if (!shipping?.mode) {
         const error = new Error("Não foi possível confirmar a modalidade de envio do Mercado Livre.");
@@ -149,6 +149,20 @@ async function validateSellerListing({ productId, attributeOverrides = [], publi
         throw error;
     }
 
+    const productDraft = {
+        ...product,
+        title: clean(productOverrides.title) || product.title,
+        description: clean(productOverrides.description) || product.description,
+        sale_price: Number(productOverrides.sale_price || product.sale_price || 0),
+        condition: clean(productOverrides.condition) || product.condition,
+        quantity: Math.max(1, Number(productOverrides.quantity || product.quantity || 1)),
+        brand: clean(productOverrides.brand) || product.brand,
+        model: clean(productOverrides.model) || product.model,
+        line: clean(productOverrides.line) || product.line,
+        color: clean(productOverrides.color) || product.color,
+        gtin: clean(productOverrides.gtin) || product.gtin,
+        ml_category_id: clean(productOverrides.ml_category_id) || product.ml_category_id
+    };
     const savedInterviewOverrides = product.ml_attributes?.entrevista?.atributos &&
         typeof product.ml_attributes.entrevista.atributos === "object"
         ? product.ml_attributes.entrevista.atributos
@@ -163,7 +177,7 @@ async function validateSellerListing({ productId, attributeOverrides = [], publi
     let item;
     try {
         item = await itemService.build(
-            product,
+            productDraft,
             pictures,
             spec,
             overrides,
