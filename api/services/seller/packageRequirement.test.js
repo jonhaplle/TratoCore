@@ -24,7 +24,7 @@ function load(stubs, itemStub) {
     }
 }
 
-function stubsBase(optionsRecebidas) {
+function stubsBase(optionsRecebidas, validationError = null, calls = {}) {
     return {
         "../productService": {
             async getById() {
@@ -49,7 +49,12 @@ function stubsBase(optionsRecebidas) {
             async getAccessToken() { return "token"; },
             async getMe() { return { id: 1 }; },
             async getShippingPreferences() { return { modes: ["me2"] }; },
-            async getCategoryShippingPreferences() { return { logistics: [{ mode: "me2" }] }; }
+            async getCategoryShippingPreferences() { return { logistics: [{ mode: "me2" }] }; },
+            async validateItem(item) {
+                calls.validatedItem = item;
+                if (validationError) throw validationError;
+                return { ok: true };
+            }
         },
         "../ml/mlProduct.service": { async savePublication() {} },
         "../ml/publicationSpec.service": {
@@ -111,4 +116,69 @@ test("dry run continua não enviando fotos nem criando anúncio", async () => {
     assert.equal(uploads, 0, "dry run não envia fotos");
     assert.equal(publicados, 0, "dry run não cria anúncio");
     assert.equal(resultado.published, false);
+});
+
+test("validação oficial não publica nem envia fotos", async () => {
+    const calls = {};
+    const itemStub = {
+        async build(product, pictures, spec, overrides, shipping, options) {
+            calls.options = options;
+            return { category_id: spec.category_id, attributes: [], pictures: [] };
+        },
+        async uploadPictures() { calls.upload = true; return [{ id: "PIC" }]; }
+    };
+    const publish = load(stubsBase([], null, calls), itemStub);
+    const result = await publish.validateSellerListing({ productId: 1 });
+
+    assert.equal(result.valid, true);
+    assert.equal(calls.validatedItem.category_id, "MLB1055");
+    assert.equal(calls.options.requirePackageDimensions, true);
+    assert.equal(calls.upload, undefined);
+});
+
+test("validação oficial retorna atributos faltantes sem publicar", async () => {
+    const validationError = new Error("missing");
+    validationError.response = {
+        status: 400,
+        data: {
+            cause: [{ code: "item.attribute.missing_required", message: "The attributes [BRAND] are required" }]
+        }
+    };
+    const calls = {};
+    const itemStub = {
+        async build(product, pictures, spec) {
+            return { category_id: spec.category_id, attributes: [], pictures: [] };
+        },
+        async uploadPictures() { calls.upload = true; return [{ id: "PIC" }]; }
+    };
+    const publish = load(stubsBase([], validationError, calls), itemStub);
+    const result = await publish.validateSellerListing({ productId: 1 });
+
+    assert.equal(result.valid, false);
+    assert.equal(result.code, "ML_MISSING_ATTRIBUTES");
+    assert.ok(result.missing.some(item => item.id === "BRAND"));
+    assert.equal(calls.upload, undefined);
+});
+
+test("validação oficial aceita warnings isolados sem publicar", async () => {
+    const warning = new Error("warning");
+    warning.response = {
+        status: 400,
+        data: {
+            cause: [{ type: "warning", code: "shipping.warning", message: "Aviso logístico" }]
+        }
+    };
+    const calls = {};
+    const itemStub = {
+        async build(product, pictures, spec) {
+            return { category_id: spec.category_id, attributes: [], pictures: [] };
+        },
+        async uploadPictures() { calls.upload = true; return [{ id: "PIC" }]; }
+    };
+    const publish = load(stubsBase([], warning, calls), itemStub);
+    const result = await publish.validateSellerListing({ productId: 1 });
+
+    assert.equal(result.valid, true);
+    assert.equal(result.validation.warnings.length, 1);
+    assert.equal(calls.upload, undefined);
 });
