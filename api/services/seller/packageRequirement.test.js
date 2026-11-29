@@ -24,6 +24,15 @@ function load(stubs, itemStub) {
     }
 }
 
+function validationDependencies(stubs, itemStub) {
+    return {
+        productService: stubs["../productService"],
+        productImageService: stubs["../productImageService"],
+        apiService: stubs["../ml/api.service"],
+        itemService: itemStub
+    };
+}
+
 function stubsBase(optionsRecebidas, validationError = null, calls = {}) {
     return {
         "../productService": {
@@ -127,8 +136,13 @@ test("validação oficial não publica nem envia fotos", async () => {
         },
         async uploadPictures() { calls.upload = true; return [{ id: "PIC" }]; }
     };
-    const publish = load(stubsBase([], null, calls), itemStub);
-    const result = await publish.validateSellerListing({ productId: 1 });
+    const stubs = stubsBase([], null, calls);
+    const publish = load(stubs, itemStub);
+    const result = await publish.validateSellerListing({
+        productId: 1,
+        publicationSpec: await stubs["../ml/publicationSpec.service"].resolve(),
+        dependencies: validationDependencies(stubs, itemStub)
+    });
 
     assert.equal(result.valid, true);
     assert.equal(calls.validatedItem.category_id, "MLB1055");
@@ -151,8 +165,13 @@ test("validação oficial retorna atributos faltantes sem publicar", async () =>
         },
         async uploadPictures() { calls.upload = true; return [{ id: "PIC" }]; }
     };
-    const publish = load(stubsBase([], validationError, calls), itemStub);
-    const result = await publish.validateSellerListing({ productId: 1 });
+    const stubs = stubsBase([], validationError, calls);
+    const publish = load(stubs, itemStub);
+    const result = await publish.validateSellerListing({
+        productId: 1,
+        publicationSpec: await stubs["../ml/publicationSpec.service"].resolve(),
+        dependencies: validationDependencies(stubs, itemStub)
+    });
 
     assert.equal(result.valid, false);
     assert.equal(result.code, "ML_MISSING_ATTRIBUTES");
@@ -175,8 +194,13 @@ test("validação oficial aceita warnings isolados sem publicar", async () => {
         },
         async uploadPictures() { calls.upload = true; return [{ id: "PIC" }]; }
     };
-    const publish = load(stubsBase([], warning, calls), itemStub);
-    const result = await publish.validateSellerListing({ productId: 1 });
+    const stubs = stubsBase([], warning, calls);
+    const publish = load(stubs, itemStub);
+    const result = await publish.validateSellerListing({
+        productId: 1,
+        publicationSpec: await stubs["../ml/publicationSpec.service"].resolve(),
+        dependencies: validationDependencies(stubs, itemStub)
+    });
 
     assert.equal(result.valid, true);
     assert.equal(result.validation.warnings.length, 1);
