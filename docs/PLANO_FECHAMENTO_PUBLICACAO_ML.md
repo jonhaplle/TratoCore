@@ -59,6 +59,19 @@ Critério de saída: validação real aprovada para um produto, sem publicação
 
 ## P1: integração da tela TratoCap
 
+### Contrato de API para a tela
+
+- Abrir/retomar entrevista: `GET /api/tratocap/interview/:album`.
+- Salvar respostas: `POST /api/tratocap/answers` com `{ album, respostas: [{ atributo_id, valor, opcao_id? }], observacao? }`.
+- Autorização: `Authorization: Bearer <token-do-dispositivo>` (ou chave global de compatibilidade `TRATOCAP_SYNC_KEY`).
+- Resposta da entrevista contém:
+  - `perguntas`: perguntas originais mais exigências oficiais que a API do ML retornou.
+  - `respostas_salvas`: valores previamente persistidos para preencher a tela.
+  - `validacao_ml.available`: indica se a consulta ao ML foi executada.
+  - `validacao_ml.valid`: resultado do preflight oficial.
+  - `validacao_ml.missing`: atributos que ainda precisam ser respondidos, quando disponíveis.
+  - `pronto_para_publicar`: só pode ser true se a revisão local estiver pronta e a validação oficial estiver disponível e válida.
+
 - Confirmar que o aplicativo lê `respostas_salvas`, `validacao_ml`, `perguntas` e `pronto_para_publicar`.
 - Garantir que respostas a atributos oficiais usam o mesmo formato de payload esperado pelo endpoint.
 - Garantir que medidas de embalagem aparecem somente quando ME2 está confirmado.
