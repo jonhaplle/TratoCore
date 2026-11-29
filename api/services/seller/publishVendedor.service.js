@@ -57,7 +57,7 @@ function missingError(missing, message, suggestions = []) {
  * da ausência do código — nunca inventar ou exigir um GTIN inexistente.
  */
 function normalizeEmptyGtinRequirement(missingIds, publicationSpec) {
-    const ids = [...new Set((missingIds || []).map(String))];
+    const ids = [...new Set((missingIds || []).map(item => String(item?.id ?? item)).filter(Boolean))];
     const definitions = publicationSpec?.attributes || [];
     const hasEmptyReason = definitions.some(item => item?.id === "EMPTY_GTIN_REASON");
     if (!hasEmptyReason || !ids.includes("GTIN")) return ids;
