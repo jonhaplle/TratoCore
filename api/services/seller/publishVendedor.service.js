@@ -139,16 +139,6 @@ async function validateSellerListing({ productId, attributeOverrides = [], publi
         throw error;
     }
 
-    await apiService.getAccessToken();
-    const spec = publicationSpec || await require("../ml/publicationSpec.service").resolve(productDraft);
-    const shipping = await shippingService.resolveShipping(apiService, spec.category_id);
-    if (!shipping?.mode) {
-        const error = new Error("Não foi possível confirmar a modalidade de envio do Mercado Livre.");
-        error.status = 422;
-        error.code = "ML_SHIPPING_UNRESOLVED";
-        throw error;
-    }
-
     const productDraft = {
         ...product,
         title: clean(productOverrides.title) || product.title,
@@ -163,6 +153,16 @@ async function validateSellerListing({ productId, attributeOverrides = [], publi
         gtin: clean(productOverrides.gtin) || product.gtin,
         ml_category_id: clean(productOverrides.ml_category_id) || product.ml_category_id
     };
+    await apiService.getAccessToken();
+    const spec = publicationSpec || await require("../ml/publicationSpec.service").resolve(productDraft);
+    const shipping = await shippingService.resolveShipping(apiService, spec.category_id);
+    if (!shipping?.mode) {
+        const error = new Error("Não foi possível confirmar a modalidade de envio do Mercado Livre.");
+        error.status = 422;
+        error.code = "ML_SHIPPING_UNRESOLVED";
+        throw error;
+    }
+
     const savedInterviewOverrides = product.ml_attributes?.entrevista?.atributos &&
         typeof product.ml_attributes.entrevista.atributos === "object"
         ? product.ml_attributes.entrevista.atributos
