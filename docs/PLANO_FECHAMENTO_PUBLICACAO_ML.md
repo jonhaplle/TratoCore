@@ -33,9 +33,18 @@ Foto/álbum TratoCap → cadastro de produto → análise → entrevista dinâmi
 - [x] Remoção da opção pública de ignorar a validação na publicação.
 - [x] Testes automatizados para os fluxos alterados.
 
+## Estado do ambiente Render (inspecionado em 2026-11-29)
+
+- O serviço `TratoCore` está ativo em `https://tratocore.onrender.com`.
+- O serviço está configurado para implantar automaticamente somente a branch `main`.
+- Pull request previews estão desabilitados; portanto, o PR #38 não está disponível no Render de produção.
+- O último deploy ativo observado é o commit `04ea72d7d1d80c46ec0277931d5345d2e64efa54` (merge do PR #36).
+- Não há instância PostgreSQL criada dentro do workspace Render inspecionado; o serviço pode usar banco externo, mas isso ainda precisa ser confirmado sem expor credenciais.
+- Nenhum deploy foi iniciado ou alterado nesta auditoria.
+
 ## Próxima prioridade — P0: validação real controlada
 
-Objetivo: comprovar que o código conversa com a conta Mercado Livre e que o payload real é aceito, sem publicar.
+Objetivo: comprovar que o código conversa com a conta Mercado Livre e que o payload real é aceito, sem publicar. O teste precisa ser executado em ambiente que esteja rodando a branch do PR #38; a produção atual ainda roda `main`.
 
 1. Confirmar token válido e identidade da conta via endpoint de perfil.
 2. Selecionar um produto de teste que não esteja publicado.
@@ -79,8 +88,9 @@ Somente após P0 e P1:
 ## Ressalvas técnicas em aberto
 
 - O CI verde prova os testes simulados e verificações de sintaxe, não prova acesso real à conta Mercado Livre.
-- O tratamento `EMPTY_GTIN_REASON` precisa ser confirmado no caminho do Vendedor/entrevista usado pelo TratoCap; não considerar concluído até existir teste específico nesse caminho.
+- O tratamento `EMPTY_GTIN_REASON` foi ajustado no fluxo antigo de publicação, mas ainda não está implementado/testado de ponta a ponta no caminho Vendedor/entrevista usado pelo TratoCap; não considerar concluído até fechar essa lacuna.
 - A integração visual do aplicativo TratoCap não foi comprovada apenas pelos testes das rotas do TratoCore.
+- O Render de produção ainda aponta para `main`; não testar o novo endpoint em produção antes de uma implantação aprovada.
 - O fluxo de publicação real deve continuar bloqueado até P0/P1 passarem.
 
 ## Registro de execução
