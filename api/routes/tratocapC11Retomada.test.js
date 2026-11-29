@@ -74,7 +74,8 @@ async function carregarRouter(estado) {
         ensureSchema: async () => {},
         getUnimportedProductImages: async () => (estado.fila || []).slice(),
         getByClientUuid: async () => null,
-        markAlbumImported: async (album, id) => { estado.marcados.push({ album, id }); }
+        markAlbumImported: async (album, id) => { estado.marcados.push({ album, id }); },
+        produtosDoAlbum: async () => (estado.jobProdutos || []),
     };
 
     mapa["../services/listingPreparation.service"] = {

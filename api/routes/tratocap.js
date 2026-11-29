@@ -404,31 +404,197 @@ router.post("/gallery/:album/import", async (req, res, next) => {
     } catch (err) { next(err); }
 });
 
-router.get("/albums", (req, res, next) => {
+/**
+ * Valida o marcador de um álbum contra as evidências do banco.
+ *
+ * C1.4 — `/albums` não pode declarar `imported: true` só porque o arquivo
+ * `.tratocore-import.json` existe. Um marcador apontando para 210 enquanto
+ * a foto 337 está no 211 mentiria para o app.
+ *
+ * @param {string} album
+ * @param {string} albumDir
+ * @param {string} markerPath
+ * @returns {Promise<object>} campos a mesclar na resposta do álbum
+ */
+async function validarMarcadorDoAlbum(album, albumDir, markerPath) {
+    const existe = fs.existsSync(markerPath);
+
+    // Sem marcador: nada a validar.
+    if (!existe) {
+        return { imported: false, product_id: null, consistente: false, conflito: null };
+    }
+
+    let idDoMarcador = null;
+
     try {
-        const albums = fs.readdirSync(albumsRoot, { withFileTypes: true })
-            .filter(e => e.isDirectory())
-            .map(e => {
-                const dir = path.join(albumsRoot, e.name);
-                const marker = path.join(dir, ".tratocore-import.json");
-                const files = imageFiles(dir);
-                return {
-                    album: e.name,
-                    images: files.length,
-                    imported: fs.existsSync(marker),
-                    product_id: fs.existsSync(marker) ? JSON.parse(fs.readFileSync(marker, "utf8")).product_id || null : null,
-                    photos: files.map(file => {
-                        let photoMeta = {};
-                        try { photoMeta = JSON.parse(fs.readFileSync(file + ".json", "utf8")); } catch (_) {}
-                        return {
-                            name: path.basename(file),
-                            note: photoMeta.note || "",
-                            received_at: photoMeta.received_at || null,
-                            url: "/storage/tratocap/albums/" + encodeURIComponent(e.name) + "/" + encodeURIComponent(path.basename(file))
-                        };
-                    })
-                };
+        const meta = JSON.parse(fs.readFileSync(markerPath, "utf8"));
+
+        if (marcadorValido(meta)) {
+            const id = Number(meta.product_id);
+            if (Number.isFinite(id) && id > 0) idDoMarcador = id;
+        }
+    } catch (_) {
+        return {
+            imported: false,
+            product_id: null,
+            consistente: false,
+            conflito: {
+                tipo: "marcador_ilegivel",
+                motivo: "arquivo .tratocore-import.json não pôde ser lido",
+                produtos: []
+            }
+        };
+    }
+
+    if (idDoMarcador === null) {
+        return {
+            imported: false,
+            product_id: null,
+            consistente: false,
+            conflito: {
+                tipo: "marcador_invalido",
+                motivo: "marcador sem product_id válido",
+                produtos: []
+            }
+        };
+    }
+
+    // Coleta as evidências: imagens (client_uuid) e jobs.
+    const produtosDasImagens = new Set();
+    const fotosPendentes = [];
+
+    try {
+        for (const arquivo of imageFiles(albumDir)) {
+            let meta = null;
+
+            try {
+                meta = JSON.parse(fs.readFileSync(arquivo + ".json", "utf8"));
+            } catch (_) {
+                fotosPendentes.push({ foto: path.basename(arquivo), motivo: "sem metadados" });
+                continue;
+            }
+
+            if (!meta?.client_uuid) {
+                fotosPendentes.push({ foto: path.basename(arquivo), motivo: "sem client_uuid" });
+                continue;
+            }
+
+            const imagem = await ProductImageService.getByClientUuid(meta.client_uuid);
+
+            if (!imagem) {
+                fotosPendentes.push({ foto: path.basename(arquivo), motivo: "sem registro no banco" });
+                continue;
+            }
+
+            if (imagem.product_id) produtosDasImagens.add(Number(imagem.product_id));
+            else fotosPendentes.push({ foto: path.basename(arquivo), motivo: "imagem sem product_id" });
+        }
+    } catch (_) {
+        // Falha ao varrer: não confirmar importação.
+        return {
+            imported: false,
+            product_id: idDoMarcador,
+            consistente: false,
+            conflito: {
+                tipo: "erro_validacao",
+                motivo: "não foi possível validar as fotos do álbum",
+                produtos: [idDoMarcador]
+            }
+        };
+    }
+
+    let produtosDosJobs = [];
+
+    try {
+        produtosDosJobs = await SyncQueue.produtosDoAlbum(album);
+    } catch (_) {
+        produtosDosJobs = [];
+    }
+
+    const candidatos = [...new Set([
+        ...produtosDasImagens,
+        ...produtosDosJobs,
+        idDoMarcador
+    ])].sort((a, b) => a - b);
+
+    const fotosPendentesLista = fotosPendentes.slice(0, 10).map(f => f.foto + ": " + f.motivo);
+
+    // Divergência entre as fontes.
+    if (candidatos.length > 1) {
+        return {
+            imported: false,
+            product_id: idDoMarcador,
+            consistente: false,
+            conflito: {
+                tipo: "produtos_duplicados",
+                motivo: "o marcador e o banco apontam para produtos diferentes",
+                produtos: candidatos,
+                imagens: [...produtosDasImagens].sort((a, b) => a - b),
+                jobs: produtosDosJobs,
+                marcador: idDoMarcador
+            }
+        };
+    }
+
+    // Foto ainda sem vínculo: marcador não pode ser considerado válido.
+    if (fotosPendentes.length > 0) {
+        return {
+            imported: false,
+            product_id: idDoMarcador,
+            consistente: false,
+            conflito: {
+                tipo: "sincronizacao_pendente",
+                motivo: fotosPendentes.length + " foto(s) do álbum ainda sem vínculo no banco",
+                produtos: candidatos,
+                fotos: fotosPendentesLista
+            }
+        };
+    }
+
+    // Marcador e banco concordam.
+    return {
+        imported: true,
+        product_id: idDoMarcador,
+        consistente: true,
+        conflito: null
+    };
+}
+
+router.get("/albums", async (req, res, next) => {
+    try {
+        const pastas = fs.readdirSync(albumsRoot, { withFileTypes: true })
+            .filter(e => e.isDirectory());
+
+        const albums = [];
+
+        for (const e of pastas) {
+            const dir = path.join(albumsRoot, e.name);
+            const marker = path.join(dir, ".tratocore-import.json");
+            const files = imageFiles(dir);
+
+            // C1.4: validar o marcador contra o banco antes de reportar.
+            const validacao = await validarMarcadorDoAlbum(e.name, dir, marker);
+
+            albums.push({
+                album: e.name,
+                images: files.length,
+                imported: validacao.imported,
+                product_id: validacao.product_id,
+                consistente: validacao.consistente,
+                conflito: validacao.conflito,
+                photos: files.map(file => {
+                    let photoMeta = {};
+                    try { photoMeta = JSON.parse(fs.readFileSync(file + ".json", "utf8")); } catch (_) {}
+                    return {
+                        name: path.basename(file),
+                        note: photoMeta.note || "",
+                        received_at: photoMeta.received_at || null,
+                        url: "/storage/tratocap/albums/" + encodeURIComponent(e.name) + "/" + encodeURIComponent(path.basename(file))
+                    };
+                })
             });
+        }
+
         res.json({ success: true, albums });
     } catch (err) { next(err); }
 });
@@ -1017,30 +1183,59 @@ async function recuperarAlbunsNoBoot({ importar = null } = {}) {
             continue;
         }
 
-        // Reconciliação por client_uuid: o produto pode existir sem marcador.
+        // C1.4 — validação completa das fotos ANTES de qualquer gravação.
         //
-        // C1.2 — consultamos TODAS as fotos do álbum, não apenas a primeira.
-        // Um álbum pode ter fotos vinculadas a produtos DIFERENTES (caso do
-        // "Produto 01", com as fotos nos produtos 210 e 211). Escolher a
-        // primeira que aparecer seria arbitrário e o marcador poderia apontar
-        // para o produto errado.
+        // Para cada arquivo do álbum:
+        //   1. existe o `.json` de metadados?
+        //   2. contém `client_uuid` válido?
+        //   3. o `client_uuid` existe em product_images?
+        //   4. qual `product_id` está associado?
+        //
+        // Foto sem metadados, sem UUID ou sem registro no banco é PENDENTE.
+        // Havendo qualquer foto pendente, o marcador NÃO é gravado — nem na
+        // reconciliação, nem pela importação abaixo.
+        //
+        // C1.2/C1.3 deixavam passar o caso em que a foto tinha metadados mas
+        // ainda não tinha linha em product_images: a varredura contava só as
+        // fotos já vinculadas e gravava o marcador, "esquecendo" a outra.
         const produtosEncontrados = new Set();
+        const fotosPendentes = [];
 
         try {
             for (const arquivo of imageFiles(albumDir)) {
-                let meta = {};
-                try { meta = JSON.parse(fs.readFileSync(arquivo + ".json", "utf8")); } catch (_) {}
+                const nomeFoto = path.basename(arquivo);
 
-                if (!meta.client_uuid) continue;
+                let meta = null;
+
+                try {
+                    meta = JSON.parse(fs.readFileSync(arquivo + ".json", "utf8"));
+                } catch (_) {
+                    fotosPendentes.push({ foto: nomeFoto, motivo: "sem metadados" });
+                    continue;
+                }
+
+                if (!meta?.client_uuid || typeof meta.client_uuid !== "string") {
+                    fotosPendentes.push({ foto: nomeFoto, motivo: "sem client_uuid" });
+                    continue;
+                }
 
                 const imagem = await ProductImageService.getByClientUuid(meta.client_uuid);
 
-                if (imagem?.product_id) {
-                    produtosEncontrados.add(Number(imagem.product_id));
+                if (!imagem) {
+                    fotosPendentes.push({ foto: nomeFoto, motivo: "sem registro em product_images" });
+                    continue;
                 }
+
+                if (!imagem.product_id) {
+                    fotosPendentes.push({ foto: nomeFoto, motivo: "imagem sem product_id" });
+                    continue;
+                }
+
+                produtosEncontrados.add(Number(imagem.product_id));
             }
         } catch (error) {
             relatorio.erros.push({ album, etapa: "reconciliar", motivo: String(error.message || "").slice(0, 200) });
+            continue;
         }
 
         const produtoExistente = produtosEncontrados.size === 1
@@ -1088,47 +1283,79 @@ async function recuperarAlbunsNoBoot({ importar = null } = {}) {
             }
         }
 
-        // C1.2 — mais de um produto para o mesmo álbum: NÃO escolher sozinho.
-        // O marcador apontaria para um cadastro possivelmente incorreto e a
-        // entrevista gravaria respostas no produto errado.
-        if (produtosEncontrados.size > 1 && !marcadorPendente) {
-            relatorio.erros.push({
+        // C1.4 — cruzamento de fontes antes de gravar o marcador.
+        //
+        // Fontes comparadas:
+        //   - imagens: `client_uuid` -> `product_id` (coletado acima);
+        //   - jobs: `imported_product_id` do álbum;
+        //   - marcador existente (quando não pendente).
+        //
+        // Mais de um produto candidato BLOQUEIA a gravação.
+        //
+        // Fotos pendentes também bloqueiam a RECONCILIAÇÃO — mas não a
+        // importação, que é o caminho que realmente vincula as fotos.
+        //
+        // Exceções que seguem para a importação:
+        //   - álbum NOVO: ainda não há produto; é a importação que o cria;
+        //   - marcador PENDENTE: a C1.1 retoma e vincula as fotos faltantes.
+        // Nos demais casos, foto sem vínculo significa informação incompleta:
+        // reconciliar agora gravaria um marcador que pode contradizer o banco.
+        const albumNovo = produtosEncontrados.size === 0 && !marcadorPendente;
+        const podeSeguirParaImportacao = albumNovo || Boolean(marcadorPendente);
+
+        if (fotosPendentes.length > 0 && !podeSeguirParaImportacao) {
+            relatorio.aguardando.push({
                 album,
-                etapa: "produtos_duplicados",
-                motivo: "as fotos do álbum estão em " + produtosEncontrados.size +
-                    " produtos (" + [...produtosEncontrados].sort((a, b) => a - b).join(", ") +
-                    ") — reconciliação manual necessária"
+                motivo: fotosPendentes.length + " foto(s) pendente(s) — marcador não gravado",
+                fotos: fotosPendentes.slice(0, 10).map(f => f.foto + ": " + f.motivo)
             });
             continue;
         }
 
-        // C1.3 — a reconciliação só grava quando TODAS as fotos do álbum já
-        // estão vinculadas a um produto.
-        //
-        // Condição de corrida (C1.2): `imageFiles()` lista qualquer foto no
-        // diretório, inclusive a que acabou de chegar e ainda não tem
-        // metadados (`.json` com client_uuid) nem linha em product_images.
-        // A reconciliação olhava só as fotos com client_uuid, gravava o
-        // marcador e "esquecia" a foto em trânsito. Quando ela sincronizava,
-        // aparecia em OUTRO produto — exatamente o quadro do "Produto 01".
-        //
-        // Agora contamos as fotos totais e as ainda sem vínculo; se houver
-        // alguma pendente, não gravamos nada e esperamos o próximo ciclo.
-        // Isso torna a reconciliação idempotente.
-        const fotosNoDisco = imageFiles(albumDir);
-        const fotosPendentesDeVinculo = fotosNoDisco.filter(arquivo => {
-            try {
-                const metaFoto = JSON.parse(fs.readFileSync(arquivo + ".json", "utf8"));
-                return !metaFoto?.client_uuid;
-            } catch (_) {
-                return true;
-            }
-        }).length;
+        let produtosDosJobs = [];
 
-        if (fotosPendentesDeVinculo > 0) {
-            relatorio.aguardando.push({
+        try {
+            produtosDosJobs = await SyncQueue.produtosDoAlbum(album);
+        } catch (_) {
+            // Tabela indisponível: segue só com as imagens.
+            produtosDosJobs = [];
+        }
+
+        const produtosCandidatos = new Set([...produtosEncontrados, ...produtosDosJobs]);
+
+        // O marcador existente também é comparado — ele não pode contradizer
+        // as evidências.
+        let marcadorExistente = null;
+
+        if (fs.existsSync(markerPath)) {
+            try {
+                const lido = JSON.parse(fs.readFileSync(markerPath, "utf8"));
+
+                if (!lido?.pendente && marcadorValido(lido)) {
+                    const idLido = Number(lido.product_id);
+
+                    if (Number.isFinite(idLido) && idLido > 0) {
+                        marcadorExistente = idLido;
+                        produtosCandidatos.add(idLido);
+                    }
+                }
+            } catch (_) {
+                // Marcador ilegível: tratado antes como corrompido.
+            }
+        }
+
+        if (produtosCandidatos.size > 1) {
+            relatorio.erros.push({
                 album,
-                motivo: fotosPendentesDeVinculo + " foto(s) sem metadados — reconciliação adiada"
+                etapa: "produtos_duplicados",
+                motivo: "fontes divergentes — imagens: [" + [...produtosEncontrados].join(", ") +
+                    "] jobs: [" + produtosDosJobs.join(", ") + "]" +
+                    (marcadorExistente ? " marcador: " + marcadorExistente : "") +
+                    " — reconciliação manual necessária",
+                produtos: [...produtosCandidatos].sort((a, b) => a - b),
+                imagens: [...produtosEncontrados].sort((a, b) => a - b),
+                jobs: produtosDosJobs,
+                marcador: marcadorExistente
             });
             continue;
         }
@@ -1143,7 +1370,7 @@ async function recuperarAlbunsNoBoot({ importar = null } = {}) {
                 // `.tratocore-import.json`. Consequência: /api/tratocap/albums
                 // mostrava `imported: false` e a entrevista não encontrava o
                 // produto, mesmo com todas as imagens já vinculadas.
-                const jaTemMarcador = fs.existsSync(markerPath);
+                const jaTemMarcador = fs.existsSync(markerPath) && marcadorExistente !== null;
 
                 if (!jaTemMarcador) {
                     let totalImagens = 0;

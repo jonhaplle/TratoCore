@@ -385,4 +385,31 @@ async function getStatus() {
     return result.rows[0] || { pending: 0, processing: 0, synced: 0 };
 }
 
-module.exports = { ensureSchema, enqueue, processOne, markAlbumImported, getUnimportedProductImages, getByClientUuid, getStatus, clearPending, reconciliarImagensSemDrive };
+/**
+ * Produtos distintos atribuídos aos jobs de importação de um álbum.
+ *
+ * C1.4 — usado pelo boot para cruzar as fontes antes de gravar o marcador.
+ * Devolve a lista ORDENADA e sem duplicatas, sem `LIMIT`: se o álbum tiver
+ * jobs apontando para produtos diferentes, quem chama precisa enxergar os
+ * dois (e bloquear), em vez de receber um só e escolher arbitrariamente.
+ *
+ * @param {string} albumName
+ * @returns {Promise<number[]>}
+ */
+async function produtosDoAlbum(albumName) {
+    await ensureSchema();
+
+    const result = await db.query(`
+        SELECT DISTINCT imported_product_id
+        FROM tratocap_sync_jobs
+        WHERE album_name = $1
+          AND imported_product_id IS NOT NULL
+    `, [albumName]);
+
+    return result.rows
+        .map(row => Number(row.imported_product_id))
+        .filter(id => Number.isFinite(id) && id > 0)
+        .sort((a, b) => a - b);
+}
+
+module.exports = { ensureSchema, enqueue, processOne, markAlbumImported, getUnimportedProductImages, getByClientUuid, getStatus, clearPending, reconciliarImagensSemDrive, produtosDoAlbum };
