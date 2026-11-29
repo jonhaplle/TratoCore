@@ -53,7 +53,7 @@ test("substitui GTIN ausente por EMPTY_GTIN_REASON quando a categoria oferece o 
     };
 
     assert.deepEqual(
-        normalizeEmptyGtinRequirement(["GTIN", "MATERIAL", "GTIN"], spec),
+        normalizeEmptyGtinRequirement([{ id: "GTIN", name: "Código universal" }, { id: "MATERIAL" }, { id: "GTIN" }], spec),
         ["MATERIAL", "EMPTY_GTIN_REASON"]
     );
 });
