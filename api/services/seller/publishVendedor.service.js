@@ -52,6 +52,19 @@ function missingError(missing, message, suggestions = []) {
 }
 
 /**
+ * Quando a validação oficial exige GTIN e a categoria oferece
+ * EMPTY_GTIN_REASON, a resposta correta para o vendedor é informar o motivo
+ * da ausência do código — nunca inventar ou exigir um GTIN inexistente.
+ */
+function normalizeEmptyGtinRequirement(missingIds, publicationSpec) {
+    const ids = [...new Set((missingIds || []).map(String))];
+    const definitions = publicationSpec?.attributes || [];
+    const hasEmptyReason = definitions.some(item => item?.id === "EMPTY_GTIN_REASON");
+    if (!hasEmptyReason || !ids.includes("GTIN")) return ids;
+    return [...ids.filter(id => id !== "GTIN"), "EMPTY_GTIN_REASON"];
+}
+
+/**
  * Converte a decisão da revisão (attributeOverrides) para a lista de
  * sobreposições que o item.service espera: [{ id, value_id | value_name | value_struct }].
  */
@@ -222,7 +235,10 @@ async function validateSellerListing({
             attributes_checked: (item.attributes || []).map(attribute => attribute.id)
         };
     } catch (error) {
-        const missingIds = attributeRequirements.extractMissingIdsFromValidation(error);
+        const missingIds = normalizeEmptyGtinRequirement(
+            attributeRequirements.extractMissingIdsFromValidation(error),
+            spec
+        );
         const missing = missingIds.length
             ? attributeRequirements.buildMissing(spec, missingIds)
             : [];
@@ -344,9 +360,13 @@ async function publishSellerListing({
     try {
         validation = await apiService.validateItem(item);
     } catch (error) {
+        const missingIds = normalizeEmptyGtinRequirement(
+            attributeRequirements.extractMissingIdsFromValidation(error),
+            spec
+        );
         const missing = attributeRequirements.buildMissing(
             spec.attributes,
-            attributeRequirements.extractMissingIdsFromValidation(error)
+            missingIds
         );
 
         if (missing.length) {
