@@ -129,7 +129,8 @@ async function carregarRouterReal(estado, { albumsRoot, originalsRoot, thumbsRoo
         ensureSchema: async () => {},
         getUnimportedProductImages: async () => [],
         getByClientUuid: async (uuid) => estado.syncJobs.get(uuid) || null,
-        markAlbumImported: async (album, id) => { estado.marcados.push({ album, id }); }
+        markAlbumImported: async (album, id) => { estado.marcados.push({ album, id }); },
+        produtosDoAlbum: async () => [],
     };
 
     mapa["../services/listingPreparation.service"] = {

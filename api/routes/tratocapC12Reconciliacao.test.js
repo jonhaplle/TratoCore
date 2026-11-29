@@ -74,7 +74,8 @@ async function carregarRouter(estado) {
         ensureSchema: async () => {},
         getUnimportedProductImages: async () => (estado.fila || []).slice(),
         getByClientUuid: async () => null,
-        markAlbumImported: async (album, id) => { estado.marcados.push({ album, id }); }
+        markAlbumImported: async (album, id) => { estado.marcados.push({ album, id }); },
+        produtosDoAlbum: async () => (estado.jobProdutos || []),
     };
 
     mapa["../services/listingPreparation.service"] = {
@@ -237,7 +238,7 @@ test("C1.2-2b: três produtos no álbum também é divergência", async () => {
     try {
         const rel = await router.recuperarAlbunsNoBoot();
 
-        assert.ok(rel.erros.some(e => e.etapa === "produtos_duplicados" && /3 produtos/.test(e.motivo)));
+        assert.ok(rel.erros.some(e => e.etapa === "produtos_duplicados" && (e.produtos || []).length === 3));
         assert.equal(lerMarcador(nome), null);
     } finally {
         limparAlbum(nome);
@@ -466,7 +467,7 @@ test("C1.3: foto ainda sem metadados adia a reconciliação (não grava marcador
         const rel = await router.recuperarAlbunsNoBoot();
 
         assert.equal(lerMarcador(nome), null, "marcador NÃO pode ser gravado");
-        assert.ok(rel.aguardando.some(a => a.album === nome && /sem metadados/.test(a.motivo)),
+        assert.ok(rel.aguardando.some(a => a.album === nome && /pendente/i.test(a.motivo)),
             "registra que aguarda as fotos em trânsito");
         assert.equal(estado.marcados.length, 0, "SyncQueue não é marcada");
     } finally {

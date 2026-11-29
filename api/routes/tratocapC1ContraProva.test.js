@@ -91,7 +91,8 @@ test("CONTRA-PROVA: sem a trava, duas importações concorrentes criam DOIS prod
         ensureSchema: async () => {},
         getUnimportedProductImages: async () => [],
         getByClientUuid: async () => null,
-        markAlbumImported: async () => {}
+        markAlbumImported: async () => {},
+        produtosDoAlbum: async () => [],
     };
 
     mapa["../services/listingPreparation.service"] = { prepare: async () => null, prepareListing: async () => null };
