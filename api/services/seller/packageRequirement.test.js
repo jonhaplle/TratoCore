@@ -10,10 +10,10 @@ function load(stubs, itemStub) {
     delete require.cache[publishPath];
 
     Module._load = function (request, parent, isMain) {
-        if (parent?.filename === publishPath) {
-            if (request === "../ml/item.service") return itemStub;
-            if (Object.hasOwn(stubs, request)) return stubs[request];
-        }
+        // Interceptar dependências também durante o carregamento inicial do
+        // serviço: o loader original não reaplica o wrapper aos requires filhos.
+        if (request === "../ml/item.service") return itemStub;
+        if (Object.hasOwn(stubs, request)) return stubs[request];
         return originalLoad.call(this, request, parent, isMain);
     };
 
