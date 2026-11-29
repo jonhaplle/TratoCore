@@ -225,7 +225,7 @@ function extractDescriptionValue(product, definition) {
 // Estas funÃƒÂ§ÃƒÂµes NÃƒÆ’O substituem a lÃƒÂ³gica de produÃƒÂ§ÃƒÂ£o: apenas fornecem
 // evidÃƒÂªncias adicionais (observaÃƒÂ§ÃƒÂ£o do vendedor, cadastro e catÃƒÂ¡logo) para
 // o resolvedor. A embalagem continua sendo responsabilidade de
-// sellerPackageUnit/estimateSellerPackage/requirePackageDimensions.
+// sellerPackageUnit/requirePackageDimensions.
 
 function sellerTextSources(product) {
     // A aplicaÃƒÂ§ÃƒÂ£o preenche title/description com texto produzido pela IA e nÃƒÂ£o
@@ -592,27 +592,7 @@ function sellerPackageUnit(id) {
     return null;
 }
 
-function estimateSellerPackage(product) {
-    const text = normalize([
-        product?.title,
-        product?.product_type,
-        product?.line,
-        product?.model
-    ].filter(Boolean).join(" "));
-
-    // Estimativa conservadora para console de videogame embalado em caixa
-    // externa com proteÃƒÂ§ÃƒÂ£o. Pode ser substituÃƒÂ­da por medidas reais via override.
-    if (/console|xbox|playstation|play station|ps[1-5]|nintendo switch|videogame|video game/.test(text)) {
-        return {
-            SELLER_PACKAGE_HEIGHT: 20,
-            SELLER_PACKAGE_WIDTH: 35,
-            SELLER_PACKAGE_LENGTH: 45,
-            SELLER_PACKAGE_WEIGHT: 3500
-        };
-    }
-
-    return null;
-}
+// Medidas da embalagem não são estimadas: devem representar o pacote real.
 
 function resolveOne(definition, product, predictorValues, overrides, options = {}) {
     const id = definition.id;
@@ -645,11 +625,6 @@ function resolveOne(definition, product, predictorValues, overrides, options = {
             }
         }
 
-        const estimate = estimateSellerPackage(product);
-        const estimatedValue = estimate?.[id];
-        if (Number.isSafeInteger(estimatedValue) && estimatedValue > 0) {
-            return { id, value_name: `${estimatedValue} ${packageUnit}` };
-        }
         return null;
     }
 
