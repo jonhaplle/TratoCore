@@ -19,10 +19,57 @@ function getConditionalRequired(publicationSpec) {
     return attributeRequirements.getConditionalRequired(publicationSpec);
 }
 
-function extractMissingFromValidation(error, publicationSpec) {
+function isUsedProduct(product) {
+    return String(product?.condition || "used").toLowerCase() !== "new";
+}
+
+function emptyGtinReasonDefinition(publicationSpec) {
+    return (publicationSpec?.attributes || []).find(attribute =>
+        attribute?.id === "EMPTY_GTIN_REASON" &&
+        Array.isArray(attribute.values) &&
+        attribute.values.length > 0
+    ) || null;
+}
+
+function shouldOfferEmptyGtinReason(product, publicationSpec) {
+    if (!isUsedProduct(product)) return false;
+    const gtin = (publicationSpec?.attributes || []).find(attribute => attribute?.id === "GTIN");
+    if (!gtin || gtin.tags?.required === true) return false;
+    const conditional = gtin.tags?.conditional_required === true ||
+        getConditionalRequired(publicationSpec).some(attribute =>
+            (typeof attribute === "string" ? attribute : attribute?.id) === "GTIN"
+        );
+    return conditional && Boolean(emptyGtinReasonDefinition(publicationSpec));
+}
+
+function mapMissingIdsForUsedProduct(ids, product, publicationSpec) {
+    if (!ids.includes("GTIN") || !shouldOfferEmptyGtinReason(product, publicationSpec)) return ids;
+    return [...new Set(ids.map(id => id === "GTIN" ? "EMPTY_GTIN_REASON" : id))];
+}
+
+function publicationSpecForOverrides(publicationSpec, product, overrides) {
+    const reason = overrides?.EMPTY_GTIN_REASON;
+    const hasReason = Boolean(reason?.value_id || clean(reason?.value_name));
+    if (!hasReason || !shouldOfferEmptyGtinReason(product, publicationSpec)) return publicationSpec;
+
+    const conditional = publicationSpec.conditionalAttributes || {};
+    const required = getConditionalRequired(publicationSpec).filter(attribute =>
+        (typeof attribute === "string" ? attribute : attribute?.id) !== "GTIN"
+    );
+    return {
+        ...publicationSpec,
+        conditionalAttributes: {
+            ...(Array.isArray(conditional) ? {} : conditional),
+            required_attributes: required
+        }
+    };
+}
+
+function extractMissingFromValidation(error, publicationSpec, product) {
+    const ids = attributeRequirements.extractMissingIdsFromValidation(error);
     return attributeRequirements.buildMissing(
         publicationSpec,
-        attributeRequirements.extractMissingIdsFromValidation(error)
+        mapMissingIdsForUsedProduct(ids, product, publicationSpec)
     );
 }
 
@@ -109,6 +156,11 @@ module.exports.publish = async (productId, attributeOverrides = {}) => {
         throw error;
     }
     const requirePackageDimensions = shipping?.mode === "me2";
+    const buildSpec = publicationSpecForOverrides(
+        publicationSpec,
+        product,
+        effectiveAttributeOverrides
+    );
 
     // As medidas da embalagem devem representar o pacote real informado pelo vendedor.
 
@@ -117,15 +169,22 @@ module.exports.publish = async (productId, attributeOverrides = {}) => {
     // ======================================================
     const resolved = attributeResolver.build({
         product,
-        categoryAttributes: publicationSpec.attributes,
-        conditionalAttributes: getConditionalRequired(publicationSpec),
+        categoryAttributes: buildSpec.attributes,
+        conditionalAttributes: getConditionalRequired(buildSpec),
         prediction: publicationSpec.prediction,
         overrides: effectiveAttributeOverrides,
         requirePackageDimensions
     });
 
     if (resolved.missing.length) {
-        throw missingError(resolved.missing);
+        throw missingError(attributeRequirements.buildMissing(
+            buildSpec,
+            mapMissingIdsForUsedProduct(
+                resolved.missing.map(attribute => attribute.id),
+                product,
+                publicationSpec
+            )
+        ));
     }
 
     // ======================================================
@@ -137,7 +196,7 @@ module.exports.publish = async (productId, attributeOverrides = {}) => {
     const attributePreflight = await itemService.build(
         product,
         pictures,
-        publicationSpec,
+        buildSpec,
         effectiveAttributeOverrides,
         shipping,
         { skipPictureUpload: true, requirePackageDimensions }
@@ -145,7 +204,7 @@ module.exports.publish = async (productId, attributeOverrides = {}) => {
     try {
         await apiService.validateItem(attributePreflight);
     } catch (error) {
-        const missing = extractMissingFromValidation(error, publicationSpec);
+        const missing = extractMissingFromValidation(error, publicationSpec, product);
         if (missing.length) {
             throw missingError(missing, "O Mercado Livre ainda exige estas informações.");
         }
