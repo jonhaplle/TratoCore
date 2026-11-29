@@ -55,6 +55,36 @@ Objetivo: comprovar que o código conversa com a conta Mercado Livre e que o pay
 7. Corrigir cada pendência retornada e repetir até a validação passar.
 8. Confirmar que nenhum `POST /items` e nenhum upload de fotos foi executado durante o preflight.
 
+### Execução local isolada (sem mexer na pasta atual)
+
+No Windows/PowerShell, criar um worktree separado para a branch do PR. Isso preserva a pasta de trabalho atual:
+
+```powershell
+cd C:\TratoCore
+git fetch origin fix/tratocore-publication-flow-complete
+git worktree add ..\TratoCore-pr38 FETCH_HEAD
+Copy-Item .env ..\TratoCore-pr38\.env
+cd ..\TratoCore-pr38
+npm ci
+npm test
+npm start
+```
+
+Não copiar `.env` para o Git, não compartilhar tokens e não executar `git add .env`.
+
+Em outro PowerShell, chamar a entrevista do álbum de teste (o token é solicitado localmente e não deve ser colado no chat):
+
+```powershell
+$album = Read-Host "Nome exato do álbum de teste"
+$token = Read-Host "Token local do dispositivo TratoCap"
+$headers = @{ Authorization = "Bearer $token" }
+$url = "http://localhost:3000/api/tratocap/interview/" + [uri]::EscapeDataString($album)
+$result = Invoke-RestMethod -Method Get -Uri $url -Headers $headers
+$result | ConvertTo-Json -Depth 20
+```
+
+A resposta deve mostrar `validacao_ml.available = true`. Se `valid = false`, a lista `missing`/perguntas é o próximo conjunto de informações a corrigir. Se `available = false`, corrigir primeiro token, OAuth, conexão do banco ou conectividade — não marcar o anúncio como pronto.
+
 Critério de saída: validação real aprovada para um produto, sem publicação.
 
 ## P1: integração da tela TratoCap
