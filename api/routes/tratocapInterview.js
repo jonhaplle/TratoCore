@@ -498,7 +498,7 @@ router.post("/answers", requireSyncKey, async (req, res) => {
 
         // A validação oficial roda após salvar as respostas para que o payload
         // use o estado persistido e devolva novas exigências do Mercado Livre.
-        const validacaoMl = await validarSemInterromper(produto.id);
+        const validacaoMl = await validarSemInterromper(produto.id, review);
         const perguntas = adicionarPendenciasOficiais(
             montarPerguntas(review),
             validacaoMl.missing || []
