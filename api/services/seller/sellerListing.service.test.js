@@ -37,6 +37,9 @@ function makeStubs({ throwsOnValidate = null } = {}) {
 
     const apiService = {
         async getAccessToken() { return "token"; },
+        async getMe() { return { id: 123 }; },
+        async getShippingPreferences() { return { modes: ["me2"] }; },
+        async getCategoryShippingPreferences() { return { logistics: [{ mode: "me2" }] }; },
         async validateItem(item) {
             calls.validate += 1;
             calls.validatedItem = item;
