@@ -745,8 +745,7 @@ async function publish({
     overrides = {},
     attributeOverrides = {},
     approve = false,
-    dryRun = false,
-    skipValidation = false
+    dryRun = false
 } = {}) {
     if (!approve) {
         const error = new Error("Publicação bloqueada: a aprovação do vendedor é obrigatória.");
@@ -784,8 +783,7 @@ async function publish({
         productId,
         attributeOverrides: attributeOverrides || overrides.attributeOverrides || [],
         descriptionOverride: descriptionFromReview,
-        dryRun,
-        skipValidation
+        dryRun
     });
 
     // 1) Só agora, com a publicação confirmada, persistimos o que foi aprovado.
