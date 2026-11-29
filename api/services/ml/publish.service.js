@@ -110,8 +110,6 @@ module.exports.publish = async (productId, attributeOverrides = {}) => {
     }
     const requirePackageDimensions = shipping?.mode === "me2";
 
-    // Medidas da embalagem devem representar o pacote real informado pelo vendedor.
-
     // As medidas da embalagem devem representar o pacote real informado pelo vendedor.
 
     // ======================================================
