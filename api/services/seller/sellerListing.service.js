@@ -22,7 +22,7 @@ const identificationVendedor = require("./identificationVendedor.service");
 const listingCopy = require("./listingCopy.service");
 const attributeRequirementsVendedor = require("./attributeRequirementsVendedor.service");
 const { getCatalogEntry, getReferencePrice } = require("./productCatalog.service");
-const { publishSellerListing, normalizeOverrides } = require("./publishVendedor.service");
+const { publishSellerListing, validateSellerListing, normalizeOverrides } = require("./publishVendedor.service");
 
 const DEFAULT_MAX_TITLE = 60;
 const DEFAULT_QUANTITY = 1;
@@ -804,6 +804,7 @@ async function publish({
 
 module.exports = {
     buildReview,
+    validate: validateSellerListing,
     publish,
     mergeIdentification,
     resolvePrice,
