@@ -121,7 +121,8 @@ async function prepare(productId, sellerObservation = "") {
         }
     };
     let requiredMissing = [];
-    if (category && publicationSpec) {
+    let attributeResolutionError = null;
+    if (category && publicationSpec && shipping) {
         try {
             const productForResolution = {
                 ...currentDraft, ml_category_id: category.id, ml_attributes: attributes
@@ -140,8 +141,26 @@ async function prepare(productId, sellerObservation = "") {
                 attributes[attribute.id] = { value_id: attribute.value_id, value_name: attribute.value_name, value_struct: attribute.value_struct };
             }
         } catch (error) {
+            attributeResolutionError = error.message;
             console.warn("[ListingPreparation] Atributos condicionais aguardam revisão:", error.message);
         }
+    } else if (category && publicationSpec && !shipping) {
+        attributeResolutionError = "Modalidade de envio não resolvida.";
+    }
+
+    const readinessIssues = [];
+    if (!title) readinessIssues.push("Título pendente.");
+    if (!description) readinessIssues.push("Descrição pendente.");
+    if (!(effectivePrice > 0)) readinessIssues.push("Preço válido pendente.");
+    if (!publicationSpec || !category || !categoryAttributes.length) {
+        readinessIssues.push("Especificação oficial de categoria e atributos do Mercado Livre não confirmada.");
+    }
+    if (!shipping?.mode) {
+        readinessIssues.push("Modalidade de envio do Mercado Livre não confirmada.");
+    }
+    if (attributeResolutionError) readinessIssues.push(attributeResolutionError);
+    if (requiredMissing.length) {
+        readinessIssues.push("Existem atributos obrigatórios pendentes.");
     }
 
     const updated = await ProductService.update(productId, {
@@ -166,7 +185,9 @@ async function prepare(productId, sellerObservation = "") {
         success: true,
         product: updated,
         preparation: {
-            status: title && description ? "ready_for_review" : "needs_review",
+            status: readinessIssues.length === 0 ? "ready_for_review" : "needs_review",
+            readiness_issues: readinessIssues,
+            shipping_mode: shipping?.mode || null,
             condition: "used",
             category_id: category?.id || null,
             category_name: category?.name || null,
