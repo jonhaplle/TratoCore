@@ -115,8 +115,23 @@ function normalizeOverrides(attributeOverrides) {
  * Retorna pendências estruturadas para a entrevista; a publicação continua
  * sendo uma ação separada, protegida por aprovação explícita.
  */
-async function validateSellerListing({ productId, attributeOverrides = [], publicationSpec = null, productOverrides = {} } = {}) {
-    const product = await productService.getById(productId);
+async function validateSellerListing({
+    productId,
+    attributeOverrides = [],
+    publicationSpec = null,
+    productOverrides = {},
+    dependencies = {}
+} = {}) {
+    // Dependências opcionais permitem testar o preflight sem banco, rede ou
+    // efeitos externos. Em produção, os serviços padrão permanecem ativos.
+    const products = dependencies.productService || productService;
+    const imagesService = dependencies.productImageService || productImageService;
+    const api = dependencies.apiService || apiService;
+    const items = dependencies.itemService || itemService;
+    const shippingResolver = dependencies.shippingService || shippingService;
+    const specs = dependencies.publicationSpecService || publicationSpecService;
+
+    const product = await products.getById(productId);
     if (!product) {
         const error = new Error("Produto não encontrado.");
         error.status = 404;
@@ -128,7 +143,7 @@ async function validateSellerListing({ productId, attributeOverrides = [], publi
         throw error;
     }
 
-    const pictures = (await productImageService.getByProductId(productId) || [])
+    const pictures = (await imagesService.getByProductId(productId) || [])
         .filter(picture => picture.selected_for_ml !== false);
     if (!pictures.length) {
         return { valid: false, code: "ML_MISSING_PICTURES", missing: [], message: "Selecione ao menos uma foto." };
@@ -153,9 +168,10 @@ async function validateSellerListing({ productId, attributeOverrides = [], publi
         gtin: clean(productOverrides.gtin) || product.gtin,
         ml_category_id: clean(productOverrides.ml_category_id) || product.ml_category_id
     };
-    await apiService.getAccessToken();
-    const spec = publicationSpec || await require("../ml/publicationSpec.service").resolve(productDraft);
-    const shipping = await shippingService.resolveShipping(apiService, spec.category_id);
+
+    await api.getAccessToken();
+    const spec = publicationSpec || await specs.resolve(productDraft);
+    const shipping = await shippingResolver.resolveShipping(api, spec.category_id);
     if (!shipping?.mode) {
         const error = new Error("Não foi possível confirmar a modalidade de envio do Mercado Livre.");
         error.status = 422;
@@ -176,7 +192,7 @@ async function validateSellerListing({ productId, attributeOverrides = [], publi
     const overrides = normalizeOverrides(combinedOverrides);
     let item;
     try {
-        item = await itemService.build(
+        item = await items.build(
             productDraft,
             pictures,
             spec,
@@ -197,7 +213,7 @@ async function validateSellerListing({ productId, attributeOverrides = [], publi
     }
 
     try {
-        const validation = await apiService.validateItem(item);
+        const validation = await api.validateItem(item);
         return {
             valid: true,
             validation,
