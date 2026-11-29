@@ -430,3 +430,22 @@ test("validação oficial usa os campos atuais da revisão sem gravá-los no pro
     assert.equal(calls.upload, 0);
     assert.equal(calls.publishItem, 0);
 });
+
+test("validação oficial não bloqueia por warnings sem erros", async () => {
+    const warning = new Error("warning");
+    warning.response = {
+        status: 400,
+        data: {
+            cause: [{ type: "warning", code: "shipping.warning", message: "Aviso de logística" }]
+        }
+    };
+    const { stubs, itemStub, calls } = makeStubs({ throwsOnValidate: warning });
+    const { seller } = load(stubs, itemStub);
+
+    const result = await seller.validate({ productId: 901 });
+
+    assert.equal(result.valid, true);
+    assert.equal(result.validation.warnings.length, 1);
+    assert.equal(calls.upload, 0);
+    assert.equal(calls.publishItem, 0);
+});
