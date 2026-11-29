@@ -197,9 +197,23 @@ function adicionarPendenciasOficiais(perguntas, missing = []) {
     return resultado;
 }
 
-async function validarSemInterromper(productId) {
+async function validarSemInterromper(productId, review = null) {
     try {
-        const resultado = await sellerListing.validate({ productId });
+        const resultado = await sellerListing.validate({
+            productId,
+            productOverrides: review ? {
+                title: review.title?.value,
+                description: review.description?.value,
+                sale_price: review.price?.value,
+                condition: review.seller?.condition,
+                brand: review.identification?.brand,
+                model: review.identification?.model,
+                line: review.identification?.line,
+                color: review.identification?.color,
+                gtin: review.identification?.gtin,
+                ml_category_id: review.category?.id
+            } : {}
+        });
         return { available: true, ...resultado };
     } catch (error) {
         return {
@@ -319,7 +333,7 @@ router.get("/interview/:album", requireSyncKey, async (req, res) => {
             attributeOverrides: respostasSalvas
         });
 
-        const validacaoMl = await validarSemInterromper(produto.id);
+        const validacaoMl = await validarSemInterromper(produto.id, review);
         const perguntas = adicionarPendenciasOficiais(
             montarPerguntas(review),
             validacaoMl.missing || []
