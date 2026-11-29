@@ -112,32 +112,7 @@ module.exports.publish = async (productId, attributeOverrides = {}) => {
 
     // Medidas da embalagem devem representar o pacote real informado pelo vendedor.
 
-    // ======================================================
-    try {
-        const packageReference = await similarPackageReference.findPackageReference(
-            product,
-            publicationSpec.category_id
-        );
-
-        if (packageReference.found) {
-            for (const [id, value] of Object.entries(packageReference.attributes)) {
-                if (!effectiveAttributeOverrides[id]) {
-                    effectiveAttributeOverrides[id] = value;
-                }
-            }
-            console.log("[PackageReference] Dimensões encontradas em anúncio similar:", {
-                source_item_id: packageReference.source_item_id,
-                candidates_checked: packageReference.candidates_checked,
-                references_found: packageReference.references_found
-            });
-        } else {
-            console.log("[PackageReference] Sem referência logística confiável; usando estimativa de fallback quando disponível:", packageReference.reason);
-        }
-    } catch (referenceError) {
-        // A pesquisa de referência é auxiliar: falha nela não interrompe
-        // a publicação nem substitui as regras de validação do Mercado Livre.
-        console.warn("[PackageReference] Falha não bloqueante:", referenceError.message);
-    }
+    // As medidas da embalagem devem representar o pacote real informado pelo vendedor.
 
     // ======================================================
     // ETAPA 2 — RESOLVER ATRIBUTOS ANTES DE FAZER UPLOAD
