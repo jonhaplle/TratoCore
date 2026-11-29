@@ -8,7 +8,6 @@ const mlProductService = require("./mlProduct.service");
 const publicationSpecService = require("./publicationSpec.service");
 const attributeResolver = require("./attributeResolver.service");
 const attributeRequirements = require("./attributeRequirements.service");
-const similarPackageReference = require("./similarPackageReference.service");
 const shippingService = require("./shipping.service");
 
 function clean(value) {
@@ -162,34 +161,8 @@ module.exports.publish = async (productId, attributeOverrides = {}) => {
     const shipping = await shippingService.resolveShipping(apiService, publicationSpec.category_id);
     const requirePackageDimensions = shipping?.mode === "me2";
 
-    // ======================================================
-    // REFERÊNCIA LOGÍSTICA — "VENDER UM IGUAL"
-    // ======================================================
-    try {
-        const packageReference = await similarPackageReference.findPackageReference(
-            product,
-            publicationSpec.category_id
-        );
-
-        if (packageReference.found) {
-            for (const [id, value] of Object.entries(packageReference.attributes)) {
-                if (!effectiveAttributeOverrides[id]) {
-                    effectiveAttributeOverrides[id] = value;
-                }
-            }
-            console.log("[PackageReference] Dimensões encontradas em anúncio similar:", {
-                source_item_id: packageReference.source_item_id,
-                candidates_checked: packageReference.candidates_checked,
-                references_found: packageReference.references_found
-            });
-        } else {
-            console.log("[PackageReference] Sem referência logística confiável; usando estimativa de fallback quando disponível:", packageReference.reason);
-        }
-    } catch (referenceError) {
-        // A pesquisa de referência é auxiliar: falha nela não interrompe
-        // a publicação nem substitui as regras de validação do Mercado Livre.
-        console.warn("[PackageReference] Falha não bloqueante:", referenceError.message);
-    }
+    // As dimensões da embalagem devem vir do vendedor para o pacote real.
+    // Não copiar medidas de anúncios semelhantes: a embalagem pode variar.
 
     // Para usados sem GTIN, a categoria pode permitir EMPTY_GTIN_REASON.
     // Nesse caso, o motivo oficial substitui a pendência condicional de GTIN.
