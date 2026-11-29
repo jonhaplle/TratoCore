@@ -130,8 +130,8 @@ Somente após P0 e P1:
 
 ## Ressalvas técnicas em aberto
 
-- O CI verde prova os testes simulados e verificações de sintaxe, não prova acesso real à conta Mercado Livre.
-- O tratamento `EMPTY_GTIN_REASON` foi ajustado no fluxo antigo de publicação, mas ainda não está implementado/testado de ponta a ponta no caminho Vendedor/entrevista usado pelo TratoCap; não considerar concluído até fechar essa lacuna.
+- Os últimos commits de correção ainda não têm execução de CI visível; não marcar como aprovados até os workflows terminarem. Mesmo CI verde prova testes simulados e verificações de sintaxe, não prova acesso real à conta Mercado Livre.
+- O caminho Vendedor agora converte pendências de GTIN em `EMPTY_GTIN_REASON` tanto quando o montador local detecta a falta quanto quando a validação oficial do ML retorna GTIN ausente. Foram adicionados testes de serviço para os dois caminhos; ainda aguardam execução no CI.
 - A integração visual do aplicativo TratoCap não foi comprovada apenas pelos testes das rotas do TratoCore.
 - O Render de produção ainda aponta para `main`; não testar o novo endpoint em produção antes de uma implantação aprovada.
 - O fluxo de publicação real deve continuar bloqueado até P0/P1 passarem.
