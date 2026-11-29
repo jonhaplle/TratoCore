@@ -476,6 +476,36 @@ router.post("/anuncio/revisao", requireAdminKey, async (req, res) => {
     }
 });
 
+// Valida no Mercado Livre sem enviar fotos e sem criar anúncio.
+router.post("/anuncio/validar", requireAdminKey, async (req, res) => {
+    try {
+        const body = req.body || {};
+        if (!body.productId) {
+            return res.status(400).json({ success: false, message: "produto não informado (envie productId)." });
+        }
+
+        const result = await sellerListing.validate({
+            productId: body.productId,
+            attributeOverrides: body.attributeOverrides || body.attribute_overrides || []
+        });
+
+        if (!result.valid) {
+            return res.status(422).json({
+                success: false,
+                code: result.code || "ML_MISSING_ATTRIBUTES",
+                needs_input: true,
+                missing: result.missing || [],
+                message: result.message || "O Mercado Livre ainda exige informações."
+            });
+        }
+
+        return res.json({ success: true, ...result });
+    } catch (error) {
+        console.error("[Trato Vendedor] Erro na validação oficial:", error.response?.data || error.message);
+        return sendListingError(res, error, 502);
+    }
+});
+
 // Publica o anúncio aprovado (exige approve: true).
 // Publica o anúncio aprovado (exige approve: true e chave de autorização).
 router.post("/anuncio/publicar", requireAdminKey, async (req, res) => {
