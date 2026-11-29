@@ -10,8 +10,8 @@ const routesPath = require.resolve("./tratocapInterview");
 // Banco e serviços simulados
 // ------------------------------------------------------------------
 
-function criarStubs({ produto, review, importAlbums }) {
-    const estado = { updates: [], produtos: produto ? [produto] : [] };
+function criarStubs({ produto, review, importAlbums, validation = { valid: true } }) {
+    const estado = { updates: [], reviewCalls: [], validationCalls: [], produtos: produto ? [produto] : [] };
 
     const stubs = {
         "../services/productService": {
@@ -27,8 +27,13 @@ function criarStubs({ produto, review, importAlbums }) {
             }
         },
         "../services/seller/sellerListing.service": {
-            async buildReview() {
-                return typeof review === "function" ? review() : review;
+            async buildReview(params) {
+                estado.reviewCalls.push(params);
+                return typeof review === "function" ? review(params) : review;
+            },
+            async validate(params) {
+                estado.validationCalls.push(params);
+                return typeof validation === "function" ? validation(params) : validation;
             }
         },
         // O middleware agora consulta dispositivos pareados antes da chave global.
@@ -530,4 +535,125 @@ test("segurança: rotas não publicam anúncio", () => {
 
     assert.ok(!/publishItem|sellerListing\.publish|publishSellerListing/.test(src), "não publica");
     assert.ok(!/googleDrive|OAuth/.test(src), "não toca em OAuth/Drive");
+});
+
+
+test("retomada: GET reaplica respostas já salvas e devolve os valores ao TratoCap", async () => {
+    const comRespostas = {
+        ...PRODUTO,
+        ml_attributes: {
+            entrevista: {
+                album: "album-retomada",
+                atributos: {
+                    BRAND: { value_id: "Samsung", value_name: "Samsung" },
+                    MODEL: { value_name: "Galaxy A16" }
+                }
+            }
+        }
+    };
+    const { stubs, estado } = criarStubs({ produto: comRespostas, review: reviewSmartphone() });
+    const router = carregar(stubs);
+    const r = await comChave(() => chamar(router, "GET", "/interview/album-retomada", autorizado()));
+
+    assert.equal(r.status, 200);
+    assert.equal(r.corpo.respostas_salvas.BRAND.value_name, "Samsung");
+    assert.equal(estado.reviewCalls[0].attributeOverrides.MODEL.value_name, "Galaxy A16");
+});
+
+test("respostas em etapas: POST mantém confirmações anteriores ao salvar uma nova", async () => {
+    const comRespostaAnterior = {
+        ...PRODUTO,
+        ml_attributes: {
+            entrevista: {
+                atributos: {
+                    BRAND: { value_id: null, value_name: "Samsung" }
+                }
+            }
+        }
+    };
+    const { stubs, estado } = criarStubs({ produto: comRespostaAnterior, review: reviewSmartphone() });
+    const router = carregar(stubs);
+    const r = await comChave(() => chamar(router, "POST", "/answers", {
+        body: {
+            album: "album-retomada",
+            respostas: [{ atributo_id: "MODEL", valor: "Galaxy A16" }]
+        },
+        ...autorizado()
+    }));
+
+    assert.equal(r.status, 200);
+    assert.equal(estado.reviewCalls[0].attributeOverrides.BRAND.value_name, "Samsung");
+    assert.equal(estado.reviewCalls[0].attributeOverrides.MODEL.value_name, "Galaxy A16");
+    const saved = estado.updates[0].dados.ml_attributes.entrevista.atributos;
+    assert.equal(saved.BRAND.value_name, "Samsung");
+    assert.equal(saved.MODEL.value_name, "Galaxy A16");
+});
+
+test("resposta estruturada preserva value_struct", async () => {
+    const { stubs, estado } = criarStubs({ produto: PRODUTO, review: reviewSmartphone() });
+    const router = carregar(stubs);
+    const r = await comChave(() => chamar(router, "POST", "/answers", {
+        body: {
+            album: "album-estruturado",
+            respostas: [{
+                atributo_id: "SELLER_PACKAGE_HEIGHT",
+                valor_struct: { number: 10, unit: "cm" }
+            }]
+        },
+        ...autorizado()
+    }));
+
+    assert.equal(r.status, 200);
+    const saved = estado.updates[0].dados.ml_attributes.entrevista.atributos.SELLER_PACKAGE_HEIGHT;
+    assert.deepEqual(saved.value_struct, { number: 10, unit: "cm" });
+});
+
+test("validação oficial: pendência do ML vira pergunta obrigatória na entrevista", async () => {
+    const { stubs, estado } = criarStubs({
+        produto: PRODUTO,
+        review: reviewSmartphone(),
+        validation: {
+            valid: false,
+            code: "ML_MISSING_ATTRIBUTES",
+            missing: [{ id: "GTIN", name: "GTIN", values: [] }]
+        }
+    });
+    const router = carregar(stubs);
+    const r = await comChave(() => chamar(router, "GET", "/interview/album-validacao", autorizado()));
+
+    assert.equal(r.status, 200);
+    assert.equal(r.corpo.validacao_ml.valid, false);
+    assert.ok(r.corpo.perguntas.some(item => item.atributo_id === "GTIN" && item.tipo === "obrigatoria"));
+    assert.equal(r.corpo.pronto_para_publicar, false);
+    assert.equal(estado.validationCalls[0].productId, PRODUTO.id);
+});
+
+test("resposta nova dispara validação oficial depois da persistência", async () => {
+    const { stubs, estado } = criarStubs({ produto: PRODUTO, review: reviewSmartphone() });
+    const router = carregar(stubs);
+    const r = await comChave(() => chamar(router, "POST", "/answers", {
+        body: { album: "album-validacao", respostas: [{ atributo_id: "BRAND", valor: "Samsung" }] },
+        ...autorizado()
+    }));
+
+    assert.equal(r.status, 200);
+    assert.equal(r.corpo.validacao_ml.valid, true);
+    assert.equal(estado.validationCalls.length, 1);
+    assert.equal(estado.updates.length, 1);
+});
+
+test("validação recebe os atributos que o review considera preenchidos", async () => {
+    const review = reviewSmartphone();
+    review.attributes = {
+        filled: [{ id: "MANUFACTURER", value_name: "Infinix" }],
+        pending: []
+    };
+    const { stubs, estado } = criarStubs({ produto: PRODUTO, review });
+    const router = carregar(stubs);
+    const r = await comChave(() => chamar(router, "GET", "/interview/album-atributos", autorizado()));
+
+    assert.equal(r.status, 200);
+    assert.deepEqual(estado.validationCalls[0].attributeOverrides, [
+        { id: "MANUFACTURER", value_id: undefined, value_name: "Infinix", value_struct: undefined }
+    ]);
 });

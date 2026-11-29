@@ -21,6 +21,8 @@ const apiService = require("../ml/api.service");
 const tokenService = require("../ml/token.service");
 const mlProductService = require("../ml/mlProduct.service");
 const attributeRequirements = require("../ml/attributeRequirements.service");
+const publicationSpecService = require("../ml/publicationSpec.service");
+const shippingService = require("../ml/shipping.service");
 
 function clean(value) {
     return String(value ?? "").trim();
@@ -47,6 +49,19 @@ function missingError(missing, message, suggestions = []) {
     error.missing = missing;
     error.suggestions = suggestions;
     return error;
+}
+
+/**
+ * Quando a validação oficial exige GTIN e a categoria oferece
+ * EMPTY_GTIN_REASON, a resposta correta para o vendedor é informar o motivo
+ * da ausência do código — nunca inventar ou exigir um GTIN inexistente.
+ */
+function normalizeEmptyGtinRequirement(missingIds, publicationSpec) {
+    const ids = [...new Set((missingIds || []).map(item => String(item?.id ?? item)).filter(Boolean))];
+    const definitions = publicationSpec?.attributes || [];
+    const hasEmptyReason = definitions.some(item => item?.id === "EMPTY_GTIN_REASON");
+    if (!hasEmptyReason || !ids.includes("GTIN")) return ids;
+    return [...ids.filter(id => id !== "GTIN"), "EMPTY_GTIN_REASON"];
 }
 
 /**
@@ -102,20 +117,195 @@ function normalizeOverrides(attributeOverrides) {
 }
 
 /**
+ * Recupera as respostas já persistidas pela entrevista e combina com as
+ * respostas explícitas desta chamada. A revisão e a validação precisam usar
+ * exatamente a mesma lista.
+ */
+function combineAttributeOverrides(product, attributeOverrides = {}) {
+    const saved = product?.ml_attributes?.entrevista?.atributos;
+    const savedObject = saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
+
+    if (Array.isArray(attributeOverrides)) {
+        const supplied = {};
+        for (const item of attributeOverrides) {
+            if (item?.id) supplied[item.id] = item;
+        }
+        return normalizeOverrides({ ...savedObject, ...supplied });
+    }
+
+    return normalizeOverrides({
+        ...savedObject,
+        ...(attributeOverrides && typeof attributeOverrides === "object" ? attributeOverrides : {})
+    });
+}
+
+/**
+ * Aplica no produto os valores aprovados na revisão antes de montar o
+ * payload. Sem isto a validação poderia usar um título/preço/condição e a
+ * publicação usar outro.
+ */
+function buildProductDraft(product, productOverrides = {}) {
+    const overrides = productOverrides && typeof productOverrides === "object"
+        ? productOverrides
+        : {};
+
+    return {
+        ...product,
+        title: clean(overrides.title) || product.title,
+        description: clean(overrides.description) || product.description,
+        sale_price: Number(overrides.sale_price || product.sale_price || 0),
+        quantity: Math.max(1, Number(overrides.quantity || product.quantity || 1)),
+        condition: clean(overrides.condition) || product.condition,
+        brand: clean(overrides.brand) || product.brand,
+        model: clean(overrides.model) || product.model,
+        line: clean(overrides.line) || product.line,
+        color: clean(overrides.color) || product.color,
+        gtin: clean(overrides.gtin) || product.gtin,
+        ml_category_id: clean(overrides.ml_category_id) || product.ml_category_id
+    };
+}
+
+/**
  * @param {object} params
  * @param {string|number} params.productId
  * @param {object[]|object} [params.attributeOverrides] valores confirmados na revisão
  * @param {boolean} [params.dryRun]                      não envia fotos nem cria anúncio
  * @param {object} [params.publicationSpec]              ficha já resolvida (evita consultar de novo)
- * @param {boolean} [params.skipValidation]              pula /items/validate
  */
+/**
+ * Valida o anúncio com a API oficial sem enviar fotos nem criar item.
+ * Retorna pendências estruturadas para a entrevista; a publicação continua
+ * sendo uma ação separada, protegida por aprovação explícita.
+ */
+async function validateSellerListing({
+    productId,
+    attributeOverrides = [],
+    publicationSpec = null,
+    productOverrides = {},
+    dependencies = {}
+} = {}) {
+    // Dependências opcionais permitem testar o preflight sem banco, rede ou
+    // efeitos externos. Em produção, os serviços padrão permanecem ativos.
+    const products = dependencies.productService || productService;
+    const imagesService = dependencies.productImageService || productImageService;
+    const api = dependencies.apiService || apiService;
+    const items = dependencies.itemService || itemService;
+    const shippingResolver = dependencies.shippingService || shippingService;
+    const specs = dependencies.publicationSpecService || publicationSpecService;
+
+    const product = await products.getById(productId);
+    if (!product) {
+        const error = new Error("Produto não encontrado.");
+        error.status = 404;
+        throw error;
+    }
+    if (product.ml_item_id) {
+        const error = new Error(`Este produto já está publicado no Mercado Livre (${product.ml_item_id}).`);
+        error.status = 409;
+        throw error;
+    }
+
+    const pictures = (await imagesService.getByProductId(productId) || [])
+        .filter(picture => picture.selected_for_ml !== false);
+    if (!pictures.length) {
+        return { valid: false, code: "ML_MISSING_PICTURES", missing: [], message: "Selecione ao menos uma foto." };
+    }
+    if (pictures.length > 10) {
+        const error = new Error("O Mercado Livre permite no máximo 10 imagens por anúncio.");
+        error.status = 422;
+        throw error;
+    }
+
+    const productDraft = buildProductDraft(product, productOverrides);
+
+    await api.getAccessToken();
+    const spec = publicationSpec || await specs.resolve(productDraft);
+    const shipping = await shippingResolver.resolveShipping(api, spec.category_id);
+    if (!shipping?.mode) {
+        const error = new Error("Não foi possível confirmar a modalidade de envio do Mercado Livre.");
+        error.status = 422;
+        error.code = "ML_SHIPPING_UNRESOLVED";
+        throw error;
+    }
+
+    const overrides = combineAttributeOverrides(product, attributeOverrides);
+    let item;
+    try {
+        item = await items.build(
+            productDraft,
+            pictures,
+            spec,
+            overrides,
+            shipping,
+            { skipPictureUpload: true, requirePackageDimensions: shipping.mode === "me2" }
+        );
+    } catch (error) {
+        if (error.code === "ML_MISSING_ATTRIBUTES" || Array.isArray(error.missing)) {
+            const missingIds = normalizeEmptyGtinRequirement(error.missing || [], spec);
+            return {
+                valid: false,
+                code: "ML_MISSING_ATTRIBUTES",
+                missing: attributeRequirements.buildMissing(spec, missingIds),
+                message: error.message
+            };
+        }
+        throw error;
+    }
+
+    try {
+        const validation = await api.validateItem(item);
+        return {
+            valid: true,
+            validation,
+            category: { id: spec.category_id, name: spec.category?.name || "" },
+            shipping: { mode: shipping.mode },
+            attributes_checked: (item.attributes || []).map(attribute => attribute.id)
+        };
+    } catch (error) {
+        const missingIds = normalizeEmptyGtinRequirement(
+            attributeRequirements.extractMissingIdsFromValidation(error),
+            spec
+        );
+        const missing = missingIds.length
+            ? attributeRequirements.buildMissing(spec, missingIds)
+            : [];
+        if (missing.length) {
+            return {
+                valid: false,
+                code: "ML_MISSING_ATTRIBUTES",
+                missing,
+                message: "O Mercado Livre ainda exige estas informações."
+            };
+        }
+        if (isOnlyWarnings(error)) {
+            return {
+                valid: true,
+                validation: { warnings: attributeRequirements.extractValidationCauses(error) },
+                category: { id: spec.category_id, name: spec.category?.name || "" },
+                shipping: { mode: shipping.mode },
+                attributes_checked: (item.attributes || []).map(attribute => attribute.id)
+            };
+        }
+        if (isPictureOnlyValidationError(error)) {
+            return {
+                valid: true,
+                validation: { notes: "A validação de atributos passou; a validação final das fotos ocorre após aprovação." },
+                category: { id: spec.category_id, name: spec.category?.name || "" },
+                shipping: { mode: shipping.mode },
+                attributes_checked: (item.attributes || []).map(attribute => attribute.id)
+            };
+        }
+        throw error;
+    }
+}
+
 async function publishSellerListing({
     productId,
     attributeOverrides = [],
+    productOverrides = {},
     descriptionOverride = "",
     dryRun = false,
-    publicationSpec = null,
-    skipValidation = false
+    publicationSpec = null
 } = {}) {
     const product = await productService.getById(productId);
     if (!product) {
@@ -147,71 +337,32 @@ async function publishSellerListing({
 
     await apiService.getAccessToken();
 
-    const spec = publicationSpec || await require("../ml/publicationSpec.service").resolve(product);
-    const overrides = normalizeOverrides(attributeOverrides);
+    const productDraft = buildProductDraft(product, productOverrides);
+    const spec = publicationSpec || await publicationSpecService.resolve(productDraft);
+    const overrides = combineAttributeOverrides(product, attributeOverrides);
 
-    // O Mercado Livre exige as medidas da embalagem em ME2. Reaproveita o MESMO
-    // serviço de referência usado pelo fluxo de produção (anúncio similar),
-    // em vez de manter uma segunda lógica no Vendedor Automático.
-    let packageOverrides = overrides;
-
-    try {
-        const apiService = require("../ml/api.service");
-        const me = await apiService.getMe();
-        const shippingPreferences = await apiService.getShippingPreferences(me?.id);
-        const modos = Array.isArray(shippingPreferences?.modes) ? shippingPreferences.modes : [];
-
-        if (modos.includes("me2")) {
-            const similarPackageReference = require("../ml/similarPackageReference.service");
-
-            // A referência exige marca e modelo. O cadastro pode estar vazio
-            // (produto fotografado sem identificação salva), então usamos a
-            // identificação confirmada na revisão, que tem prioridade.
-            const produtoParaReferencia = {
-                ...product,
-                brand: clean(product.brand) || clean(overrides.find(item => item.id === "BRAND")?.value_name),
-                model: clean(product.model) || clean(overrides.find(item => item.id === "MODEL")?.value_name)
-            };
-
-            const packageReference = await similarPackageReference.findPackageReference(
-                produtoParaReferencia,
-                spec.category_id
-            );
-
-            if (packageReference?.found && packageReference.attributes) {
-                const existentes = new Set(packageOverrides.map(item => item.id));
-
-                for (const [id, value] of Object.entries(packageReference.attributes)) {
-                    if (existentes.has(id)) continue;
-                    packageOverrides = [
-                        ...packageOverrides,
-                        { id, value_name: typeof value === "string" ? value : String(value) }
-                    ];
-                }
-
-                console.log("[Vendedor] Embalagem reaproveitada de anúncio similar:", Object.keys(packageReference.attributes));
-            }
-        }
-    } catch (error) {
-        // Falha na referência não deve impedir a publicação: a validação do ML
-        // continua sendo a fonte final de verdade.
-        console.log("[Vendedor] Referência de embalagem indisponível:", error.message);
+    // A modalidade é a mesma resolvida na preparação e na entrevista.
+    // Dimensões só são obrigatórias quando a conta e a categoria confirmam ME2.
+    const shipping = await shippingService.resolveShipping(apiService, spec.category_id);
+    if (!shipping?.mode) {
+        const error = new Error("Não foi possível confirmar a modalidade de envio do Mercado Livre.");
+        error.status = 422;
+        error.code = "ML_SHIPPING_UNRESOLVED";
+        throw error;
     }
+    const requirePackageDimensions = shipping.mode === "me2";
 
     // Monta o payload sem enviar fotos. O item.service já lança
     // ML_MISSING_ATTRIBUTES quando falta algo que o ML exige.
     const item = await itemService.build(
-        product,
+        productDraft,
         pictures,
         spec,
-        packageOverrides,
-        null,
+        overrides,
+        shipping,
         {
             skipPictureUpload: true,
-            // A validação do Mercado Livre exige as medidas da embalagem.
-            // Sem isto o resolver descarta as medidas informadas pelo vendedor
-            // e o anúncio é recusado com missing.seller.package.dimensions.
-            requirePackageDimensions: true
+            requirePackageDimensions
         }
     );
 
@@ -235,27 +386,28 @@ async function publishSellerListing({
     // Validação oficial antes de qualquer upload.
     let validation = null;
 
-    if (!skipValidation) {
-        try {
-            validation = await apiService.validateItem(item);
-        } catch (error) {
-            const missing = attributeRequirements.buildMissing(
-                spec.attributes,
-                attributeRequirements.extractMissingIdsFromValidation(error)
-            );
+    try {
+        validation = await apiService.validateItem(item);
+    } catch (error) {
+        const missingIds = normalizeEmptyGtinRequirement(
+            attributeRequirements.extractMissingIdsFromValidation(error),
+            spec
+        );
+        const missing = attributeRequirements.buildMissing(
+            spec.attributes,
+            missingIds
+        );
 
-            if (missing.length) {
-                throw missingError(missing, "O Mercado Livre ainda exige estas informações.");
-            }
+        if (missing.length) {
+            throw missingError(missing, "O Mercado Livre ainda exige estas informações.");
+        }
 
-            if (isOnlyWarnings(error)) {
-                validation = { warnings: attributeRequirements.extractValidationCauses(error) };
-            } else if (isPictureOnlyValidationError(error)) {
-                // Sem fotos no payload, o ML reclama apenas da ausência delas.
-                validation = { notes: "Validação sem fotos: o Mercado Livre exige ao menos uma imagem." };
-            } else {
-                throw error;
-            }
+        if (isOnlyWarnings(error)) {
+            validation = { warnings: attributeRequirements.extractValidationCauses(error) };
+        } else if (isPictureOnlyValidationError(error)) {
+            validation = { notes: "Validação sem fotos: o Mercado Livre exige ao menos uma imagem." };
+        } else {
+            throw error;
         }
     }
 
@@ -308,5 +460,7 @@ async function publishSellerListing({
 
 module.exports = {
     publishSellerListing,
-    normalizeOverrides
+    validateSellerListing,
+    normalizeOverrides,
+    normalizeEmptyGtinRequirement
 };

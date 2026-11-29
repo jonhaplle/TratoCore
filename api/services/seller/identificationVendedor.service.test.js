@@ -4,6 +4,7 @@ const Module = require("node:module");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { Readable } = require("node:stream");
 
 const { comIsolamento } = require("../../routes/__testIsolation");
 
@@ -202,4 +203,49 @@ test("declaração de usado prevalece sobre 'sem uso'", async () => {
     });
 
     assert.equal(result.seller.condition, "used");
+});
+
+test("imagem existente somente no Drive é baixada e analisada", async () => {
+    let caminhoAnalisado = null;
+
+    const service = await loadWith({
+        "../geminiHealth.service": { async isAvailable() { return true; } },
+        "../local-ai.service": {
+            async analisarImagem(filePath) {
+                caminhoAnalisado = filePath;
+                assert.equal(fs.existsSync(filePath), true, "arquivo temporário deve existir durante a análise");
+                return {
+                    identification: { brand: "Infinix", model: "Smart 9" },
+                    facts: ["Foto lida do Drive"],
+                    confidence: { score: 80, level: "HIGH" }
+                };
+            }
+        },
+        "../ml/picture.service": {
+            async getDriveFileStream() {
+                throw new Error("o teste deve injetar a leitura do Drive");
+            }
+        }
+    });
+
+    const result = await service.identify({
+        images: [{
+            original_url: "https://tratocore.invalid/api/product-images/drive/drive-only-1",
+            drive_file_id: "drive-only-1",
+            file_name: "foto.jpg"
+        }],
+        dependencies: {
+            async getDriveFileStream(fileId) {
+                assert.equal(fileId, "drive-only-1");
+                return Readable.from([Buffer.from([0xff, 0xd8, 0xff, 0xd9])]);
+            }
+        }
+    });
+
+    assert.equal(result.images.supplied, 1);
+    assert.equal(result.images.analyzed, 1);
+    assert.equal(result.ai.ok, true);
+    assert.equal(result.identification.brand, "Infinix");
+    assert.ok(caminhoAnalisado);
+    assert.equal(fs.existsSync(caminhoAnalisado), false, "temporário deve ser removido após a análise");
 });

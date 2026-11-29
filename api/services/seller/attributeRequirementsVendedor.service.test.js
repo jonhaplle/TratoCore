@@ -107,7 +107,8 @@ test("medidas reais da embalagem ficam pendentes e nunca recebem estimativa", ()
     const result = buildRequirements({
         definitions: withPackage,
         identification: { brand: "Samsung", model: "Galaxy A15" },
-        seller: { condition: "used" }
+        seller: { condition: "used" },
+        requirePackageDimensions: true
     });
 
     const packagePending = result.pending.filter(item => item.id.startsWith("SELLER_PACKAGE_"));
@@ -118,6 +119,7 @@ test("medidas reais da embalagem ficam pendentes e nunca recebem estimativa", ()
         definitions: withPackage,
         identification: { brand: "Samsung", model: "Galaxy A15" },
         seller: { condition: "used" },
+        requirePackageDimensions: true,
         overrides: {
             SELLER_PACKAGE_WEIGHT: "450 g",
             SELLER_PACKAGE_HEIGHT: "6 cm",
@@ -167,4 +169,27 @@ test("quando tudo tem valor, ready fica verdadeiro", () => {
 
     assert.equal(result.ready, true);
     assert.equal(result.pending.length, 0);
+});
+
+test("peso em kg é convertido para g", () => {
+    const result = buildRequirements({
+        definitions,
+        identification: { brand: "Samsung", model: "Galaxy A15", capacity: "128GB" },
+        seller: { condition: "used" },
+        requirePackageDimensions: true,
+        overrides: {
+            CARRIER: "Desbloqueado",
+            CELLPHONES_ANATEL_HOMOLOGATION_NUMBER: "1234567890",
+            ALPHANUMERIC_MODELS: "SM-A155M",
+            SELLER_PACKAGE_HEIGHT: "6 cm",
+            SELLER_PACKAGE_WIDTH: "16 cm",
+            SELLER_PACKAGE_LENGTH: "22 cm",
+            SELLER_PACKAGE_WEIGHT: "1,5 kg"
+        }
+    });
+
+    const weight = result.attributes.find(item => item.id === "SELLER_PACKAGE_WEIGHT");
+    assert.equal(weight.value_struct.number, 1500);
+    assert.equal(weight.value_struct.unit, "g");
+    assert.equal(result.pending.some(item => item.id === "SELLER_PACKAGE_WEIGHT"), false);
 });

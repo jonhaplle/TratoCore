@@ -169,6 +169,87 @@ function montarPerguntas(review) {
     }));
 }
 
+function chaveAtributoPergunta(pergunta) {
+    const raw = String(pergunta?.atributo_id || pergunta?.campo || "")
+        .replace(/^(?:attribute:|confirm_attribute:)/i, "")
+        .trim();
+    const aliases = {
+        brand: "BRAND",
+        model: "MODEL",
+        condition: "ITEM_CONDITION",
+        capacity: "CAPACITY",
+        color: "COLOR",
+        working: "WORKING"
+    };
+    return aliases[raw.toLowerCase()] || raw;
+}
+
+function adicionarPendenciasOficiais(perguntas, missing = []) {
+    const resultado = [...perguntas];
+    const existentes = new Set(resultado.map(item => chaveAtributoPergunta(item)).filter(Boolean));
+
+    for (const item of missing || []) {
+        const id = String(item?.id || "").trim();
+        if (!id || existentes.has(id)) continue;
+        existentes.add(id);
+        resultado.push({
+            id: `attribute:${id}`,
+            campo: `attribute:${id}`,
+            atributo_id: id,
+            tipo: "obrigatoria",
+            pergunta: `Informe ${item.name || id} (pendência identificada pela validação oficial do Mercado Livre).`,
+            opcoes: (Array.isArray(item.values) ? item.values : []).map(value => ({
+                value: String(value.id),
+                label: String(value.name || value.id)
+            })),
+            sugestao: null,
+            confianca: null,
+            origem: "validacao_mercado_livre",
+            nota: "Campo exigido pela resposta oficial do Mercado Livre.",
+            eh_medida_embalagem: /^SELLER_PACKAGE_/.test(id)
+        });
+    }
+    return resultado;
+}
+
+async function validarSemInterromper(productId, review = null) {
+    try {
+        const attributeOverrides = (review?.attributes?.filled || [])
+            .filter(item => item?.id)
+            .map(item => ({
+                id: item.id,
+                value_id: item.value_id,
+                value_name: item.value_name,
+                value_struct: item.value_struct
+            }));
+
+        const resultado = await sellerListing.validate({
+            productId,
+            attributeOverrides,
+            productOverrides: review ? {
+                title: review.title?.value,
+                description: review.description?.value,
+                sale_price: review.price?.value,
+                condition: review.seller?.condition,
+                brand: review.identification?.brand,
+                model: review.identification?.model,
+                line: review.identification?.line,
+                color: review.identification?.color,
+                gtin: review.identification?.gtin,
+                ml_category_id: review.category?.id
+            } : {}
+        });
+        return { available: true, ...resultado };
+    } catch (error) {
+        return {
+            available: false,
+            valid: false,
+            code: error.code || "ML_VALIDATION_UNAVAILABLE",
+            message: error.response?.data?.message || error.message || "Validação do Mercado Livre indisponível."
+        };
+    }
+}
+
 /**
  * GET /api/tratocap/interview/:album
  *
@@ -263,13 +344,25 @@ router.get("/interview/:album", requireSyncKey, async (req, res) => {
             });
         }
 
+        const respostasSalvas = produto.ml_attributes?.entrevista?.atributos &&
+            typeof produto.ml_attributes.entrevista.atributos === "object"
+            ? produto.ml_attributes.entrevista.atributos
+            : {};
+
+        // buildReview recupera automaticamente as respostas persistidas no
+        // produto e as aplica antes de montar as perguntas restantes.
         const review = await sellerListing.buildReview({
             productId: produto.id,
             skipAi: false,
-            skipPrice: false
+            skipPrice: false,
+            attributeOverrides: respostasSalvas
         });
 
-        const perguntas = montarPerguntas(review);
+        const validacaoMl = await validarSemInterromper(produto.id, review);
+        const perguntas = adicionarPendenciasOficiais(
+            montarPerguntas(review),
+            validacaoMl.missing || []
+        );
 
         return res.json({
             success: true,
@@ -281,13 +374,15 @@ router.get("/interview/:album", requireSyncKey, async (req, res) => {
                 categoria_nome: review.category?.name || null
             },
             perguntas,
+            respostas_salvas: respostasSalvas,
+            validacao_ml: validacaoMl,
             resumo: {
                 total: perguntas.length,
                 obrigatorias: perguntas.filter(p => p.tipo === "obrigatoria").length,
                 condicionais: perguntas.filter(p => p.tipo === "condicional").length,
                 comerciais: perguntas.filter(p => p.tipo === "comercial").length
             },
-            pronto_para_publicar: Boolean(review.ready_to_publish)
+            pronto_para_publicar: Boolean(review.ready_to_publish && validacaoMl.available && validacaoMl.valid)
         });
     } catch (error) {
         console.error("[Entrevista] Falha ao montar perguntas:", String(error.message || "").slice(0, 160));
@@ -369,12 +464,25 @@ router.post("/answers", requireSyncKey, async (req, res) => {
 
             const valorTexto = String(resposta?.valor ?? "").trim();
             const valorId = String(resposta?.opcao_id ?? "").trim();
+            const valorStruct = resposta?.valor_struct || resposta?.value_struct;
 
-            if (!valorTexto && !valorId) continue;
+            if (!valorTexto && !valorId && !valorStruct) continue;
 
-            attributeOverrides[id] = valorId
-                ? { id, value_id: valorId, value_name: valorTexto || valorId }
-                : { id, value_name: valorTexto };
+            const entrada = { id };
+            if (valorId) {
+                entrada.value_id = valorId;
+                entrada.value_name = valorTexto || valorId;
+            } else if (valorTexto) {
+                entrada.value_name = valorTexto;
+            }
+            if (valorStruct?.number != null && valorStruct?.unit) {
+                entrada.value_struct = {
+                    number: Number(valorStruct.number),
+                    unit: String(valorStruct.unit)
+                };
+            }
+
+            attributeOverrides[id] = entrada;
         }
 
         if (!Object.keys(attributeOverrides).length && !body.observacao) {
@@ -385,11 +493,21 @@ router.post("/answers", requireSyncKey, async (req, res) => {
             });
         }
 
-        // 2) Recalcula com as respostas (não grava ainda).
+        // 2) Recupera respostas anteriores e aplica as novas por cima.
+        // Isso permite responder em etapas sem perder confirmações já salvas.
+        const mlAttributesAnteriores = produto.ml_attributes && typeof produto.ml_attributes === "object"
+            ? produto.ml_attributes
+            : {};
+        const respostasAnteriores = mlAttributesAnteriores.entrevista?.atributos &&
+            typeof mlAttributesAnteriores.entrevista.atributos === "object"
+            ? mlAttributesAnteriores.entrevista.atributos
+            : {};
+        const respostasCombinadas = { ...respostasAnteriores, ...attributeOverrides };
+
         const review = await sellerListing.buildReview({
             productId: produto.id,
             sellerObservation: body.observacao || produto.seller_observation || "",
-            attributeOverrides
+            attributeOverrides: respostasCombinadas
         });
 
         // 3) Persiste apenas o que é seguro: observação e a categoria.
@@ -405,24 +523,24 @@ router.post("/answers", requireSyncKey, async (req, res) => {
 
         // Atributos confirmados ficam em ml_attributes (JSONB), com merge —
         // preservando qualquer dado anterior de outros processos.
-        const anterior = produto.ml_attributes && typeof produto.ml_attributes === "object"
-            ? produto.ml_attributes
-            : {};
-
-        const atributosAnteriores = anterior.entrevista?.atributos || {};
-
         atualizacao.ml_attributes = {
-            ...anterior,
+            ...mlAttributesAnteriores,
             entrevista: {
                 atualizado_em: new Date().toISOString(),
                 album,
-                atributos: { ...atributosAnteriores, ...normalizarParaJson(attributeOverrides) }
+                atributos: normalizarParaJson(respostasCombinadas)
             }
         };
 
         await productService.update(produto.id, atualizacao);
 
-        const perguntas = montarPerguntas(review);
+        // A validação oficial roda após salvar as respostas para que o payload
+        // use o estado persistido e devolva novas exigências do Mercado Livre.
+        const validacaoMl = await validarSemInterromper(produto.id, review);
+        const perguntas = adicionarPendenciasOficiais(
+            montarPerguntas(review),
+            validacaoMl.missing || []
+        );
 
         return res.json({
             success: true,
@@ -430,13 +548,14 @@ router.post("/answers", requireSyncKey, async (req, res) => {
             produto_id: produto.id,
             respondidas: Object.keys(attributeOverrides).length,
             perguntas,
+            validacao_ml: validacaoMl,
             resumo: {
                 total: perguntas.length,
                 obrigatorias: perguntas.filter(p => p.tipo === "obrigatoria").length,
                 condicionais: perguntas.filter(p => p.tipo === "condicional").length,
                 comerciais: perguntas.filter(p => p.tipo === "comercial").length
             },
-            pronto_para_publicar: Boolean(review.ready_to_publish)
+            pronto_para_publicar: Boolean(review.ready_to_publish && validacaoMl.available && validacaoMl.valid)
         });
     } catch (error) {
         console.error("[Entrevista] Falha ao salvar respostas:", String(error.message || "").slice(0, 160));
@@ -452,6 +571,12 @@ function normalizarParaJson(overrides) {
             value_id: valor.value_id || null,
             value_name: valor.value_name || ""
         };
+        if (valor.value_struct?.number != null && valor.value_struct?.unit) {
+            saida[id].value_struct = {
+                number: Number(valor.value_struct.number),
+                unit: String(valor.value_struct.unit)
+            };
+        }
     }
 
     return saida;

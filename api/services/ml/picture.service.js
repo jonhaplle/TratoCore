@@ -91,3 +91,6 @@ exports.upload = async (pictures) => {
     console.log(`[PictureUpload] Concluído: ${uploaded.length}/${pictures.length} imagem(ns) enviada(s) ao Mercado Livre.`);
     return uploaded;
 };
+
+// Reaproveita a mesma leitura OAuth/legado usada no upload de fotos.
+exports.getDriveFileStream = getDriveFileStream;

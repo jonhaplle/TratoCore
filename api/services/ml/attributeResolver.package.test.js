@@ -40,19 +40,17 @@ test("ME2 exige dimensões quando não há medidas conhecidas ou referência", (
     );
 });
 
-test("ME2 mantém estimativa existente para console e videogame", () => {
+test("ME2 não estima dimensões de console sem medidas reais informadas", () => {
     const result = resolver.build({
         product: { title: "Console Xbox usado", condition: "used" },
-        categoryAttributes: [],
+        categoryAttributes: packageDefinitions,
         conditionalAttributes: [],
         overrides: {},
         requirePackageDimensions: true
     });
-    assert.equal(result.missing.length, 0);
     assert.deepEqual(
-        result.attributes
-            .filter(attribute => attribute.id.startsWith("SELLER_PACKAGE_"))
-            .map(attribute => attribute.value_name),
-        ["20 cm", "35 cm", "45 cm", "3500 g"]
+        result.missing.map(attribute => attribute.id).sort(),
+        ["SELLER_PACKAGE_HEIGHT", "SELLER_PACKAGE_LENGTH", "SELLER_PACKAGE_WEIGHT", "SELLER_PACKAGE_WIDTH"]
     );
+    assert.equal(result.attributes.some(attribute => attribute.id.startsWith("SELLER_PACKAGE_")), false);
 });
