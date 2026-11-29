@@ -13,6 +13,7 @@
 const productService = require("../productService");
 const productImageService = require("../productImageService");
 const apiService = require("../ml/api.service");
+const shippingService = require("../ml/shipping.service");
 const publicationSpecService = require("../ml/publicationSpec.service");
 const attributeRequirements = require("../ml/attributeRequirements.service");
 const priceReference = require("../ml/priceReference.service");
@@ -391,6 +392,7 @@ async function buildReview({
     let spec = null;
     let specError = null;
     let categoryNote = null;
+    let shipping = null;
 
     // A categoria é resolvida com um título DESCRITIVO (marca + modelo +
     // variante), nunca com o título de uso interno ("TESTE ..."), que o
@@ -474,6 +476,7 @@ async function buildReview({
 
             spec = finalSpec;
             categoryNote = categoryNote || chosen?._replaced_reason || chosen?._warning || null;
+            shipping = await shippingService.resolveShipping(apiService, spec.category_id);
         } catch (error) {
             specError = error.response?.data || error.message;
         }
@@ -534,7 +537,8 @@ async function buildReview({
             overrides: {
                 ...attributeOverrides,
                 ITEM_CONDITION: condition ? (condition === "new" ? "Novo" : "Usado") : attributeOverrides.ITEM_CONDITION
-            }
+            },
+            requirePackageDimensions: shipping?.mode === "me2"
         });
     }
 
@@ -597,6 +601,7 @@ async function buildReview({
     const specErrorText = normalizeErrorMessage(specError);
 
     if (!spec) blocking.push(specErrorText || "Categoria do Mercado Livre não resolvida.");
+    if (spec && !shipping?.mode) blocking.push("Modalidade de envio do Mercado Livre não confirmada.");
     if (!condition) blocking.push("Informe se o produto é novo ou usado.");
     if (!price.value) blocking.push("Informe o preço de venda.");
     if (!pictures.length) blocking.push("O produto precisa de ao menos uma foto.");
@@ -677,6 +682,7 @@ async function buildReview({
             } : null
         },
         quantity: draftProduct.quantity,
+        shipping: { mode: shipping?.mode || null },
         pictures: pictures.map((picture, index) => ({
             id: picture.id || null,
             url: picture.drive_file_id
