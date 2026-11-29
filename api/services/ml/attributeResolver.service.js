@@ -211,27 +211,8 @@ function sellerPackageUnit(id) {
     return null;
 }
 
-function estimateSellerPackage(product) {
-    const text = normalize([
-        product?.title,
-        product?.product_type,
-        product?.line,
-        product?.model
-    ].filter(Boolean).join(" "));
-
-    // Estimativa conservadora para console de videogame embalado em caixa
-    // externa com proteção. Pode ser substituída por medidas reais via override.
-    if (/console|xbox|playstation|play station|ps[1-5]|nintendo switch|videogame|video game/.test(text)) {
-        return {
-            SELLER_PACKAGE_HEIGHT: 20,
-            SELLER_PACKAGE_WIDTH: 35,
-            SELLER_PACKAGE_LENGTH: 45,
-            SELLER_PACKAGE_WEIGHT: 3500
-        };
-    }
-
-    return null;
-}
+// Medidas de embalagem nunca são estimadas pelo sistema.
+// O vendedor deve informar o pacote real que será despachado.
 
 function resolveOne(definition, product, predictorValues, overrides, options = {}) {
     const id = definition.id;
@@ -262,11 +243,6 @@ function resolveOne(definition, product, predictorValues, overrides, options = {
             }
         }
 
-        const estimate = estimateSellerPackage(product);
-        const estimatedValue = estimate?.[id];
-        if (Number.isSafeInteger(estimatedValue) && estimatedValue > 0) {
-            return { id, value_name: `${estimatedValue} ${packageUnit}` };
-        }
         return null;
     }
 
