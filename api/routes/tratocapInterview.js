@@ -273,7 +273,8 @@ router.get("/interview/:album", requireSyncKey, async (req, res) => {
         const review = await sellerListing.buildReview({
             productId: produto.id,
             skipAi: false,
-            skipPrice: false
+            skipPrice: false,
+            attributeOverrides: respostasSalvas
         });
 
         const perguntas = montarPerguntas(review);
@@ -393,11 +394,21 @@ router.post("/answers", requireSyncKey, async (req, res) => {
             });
         }
 
-        // 2) Recalcula com as respostas (não grava ainda).
+        // 2) Recupera respostas anteriores e aplica as novas por cima.
+        // Isso permite responder em etapas sem perder confirmações já salvas.
+        const mlAttributesAnteriores = produto.ml_attributes && typeof produto.ml_attributes === "object"
+            ? produto.ml_attributes
+            : {};
+        const respostasAnteriores = mlAttributesAnteriores.entrevista?.atributos &&
+            typeof mlAttributesAnteriores.entrevista.atributos === "object"
+            ? mlAttributesAnteriores.entrevista.atributos
+            : {};
+        const respostasCombinadas = { ...respostasAnteriores, ...attributeOverrides };
+
         const review = await sellerListing.buildReview({
             productId: produto.id,
             sellerObservation: body.observacao || produto.seller_observation || "",
-            attributeOverrides
+            attributeOverrides: respostasCombinadas
         });
 
         // 3) Persiste apenas o que é seguro: observação e a categoria.
@@ -413,18 +424,12 @@ router.post("/answers", requireSyncKey, async (req, res) => {
 
         // Atributos confirmados ficam em ml_attributes (JSONB), com merge —
         // preservando qualquer dado anterior de outros processos.
-        const anterior = produto.ml_attributes && typeof produto.ml_attributes === "object"
-            ? produto.ml_attributes
-            : {};
-
-        const atributosAnteriores = anterior.entrevista?.atributos || {};
-
         atualizacao.ml_attributes = {
-            ...anterior,
+            ...mlAttributesAnteriores,
             entrevista: {
                 atualizado_em: new Date().toISOString(),
                 album,
-                atributos: { ...atributosAnteriores, ...normalizarParaJson(attributeOverrides) }
+                atributos: normalizarParaJson(respostasCombinadas)
             }
         };
 
