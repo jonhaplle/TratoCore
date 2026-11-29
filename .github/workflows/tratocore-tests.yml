@@ -23,6 +23,7 @@ jobs:
         run: |
           node --check api/services/seller/sellerListing.service.js
           node --check api/services/seller/sellerListing.service.test.js
+          node --check api/services/seller/publishVendedor.service.test.js
           node --check api/services/seller/publishVendedor.service.js
           node --check api/routes/tratocapInterview.js
           node --check api/routes/vendedor.js
@@ -34,6 +35,7 @@ jobs:
       - name: Run seller listing interview tests
         run: |
           node --test api/services/seller/sellerListing.service.test.js
+          node --test api/services/seller/publishVendedor.service.test.js
           node --test api/services/seller/attributeRequirementsVendedor.service.test.js
           node --test api/services/seller/packageRequirement.test.js
           node --test api/routes/tratocapInterview.test.js
