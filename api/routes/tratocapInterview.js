@@ -169,6 +169,48 @@ function montarPerguntas(review) {
     }));
 }
 
+function adicionarPendenciasOficiais(perguntas, missing = []) {
+    const resultado = [...perguntas];
+    const existentes = new Set(resultado.map(item => item.atributo_id).filter(Boolean));
+
+    for (const item of missing || []) {
+        const id = String(item?.id || "").trim();
+        if (!id || existentes.has(id)) continue;
+        existentes.add(id);
+        resultado.push({
+            id: `attribute:${id}`,
+            campo: `attribute:${id}`,
+            atributo_id: id,
+            tipo: "obrigatoria",
+            pergunta: `Informe ${item.name || id} (pendência identificada pela validação oficial do Mercado Livre).`,
+            opcoes: (Array.isArray(item.values) ? item.values : []).map(value => ({
+                value: String(value.id),
+                label: String(value.name || value.id)
+            })),
+            sugestao: null,
+            confianca: null,
+            origem: "validacao_mercado_livre",
+            nota: "Campo exigido pela resposta oficial do Mercado Livre.",
+            eh_medida_embalagem: /^SELLER_PACKAGE_/.test(id)
+        });
+    }
+    return resultado;
+}
+
+async function validarSemInterromper(productId) {
+    try {
+        const resultado = await sellerListing.validate({ productId });
+        return { available: true, ...resultado };
+    } catch (error) {
+        return {
+            available: false,
+            valid: false,
+            code: error.code || "ML_VALIDATION_UNAVAILABLE",
+            message: error.response?.data?.message || error.message || "Validação do Mercado Livre indisponível."
+        };
+    }
+}
+
 /**
  * GET /api/tratocap/interview/:album
  *
@@ -277,7 +319,11 @@ router.get("/interview/:album", requireSyncKey, async (req, res) => {
             attributeOverrides: respostasSalvas
         });
 
-        const perguntas = montarPerguntas(review);
+        const validacaoMl = await validarSemInterromper(produto.id);
+        const perguntas = adicionarPendenciasOficiais(
+            montarPerguntas(review),
+            validacaoMl.missing || []
+        );
 
         return res.json({
             success: true,
@@ -290,13 +336,14 @@ router.get("/interview/:album", requireSyncKey, async (req, res) => {
             },
             perguntas,
             respostas_salvas: respostasSalvas,
+            validacao_ml: validacaoMl,
             resumo: {
                 total: perguntas.length,
                 obrigatorias: perguntas.filter(p => p.tipo === "obrigatoria").length,
                 condicionais: perguntas.filter(p => p.tipo === "condicional").length,
                 comerciais: perguntas.filter(p => p.tipo === "comercial").length
             },
-            pronto_para_publicar: Boolean(review.ready_to_publish)
+            pronto_para_publicar: Boolean(review.ready_to_publish && validacaoMl.available && validacaoMl.valid)
         });
     } catch (error) {
         console.error("[Entrevista] Falha ao montar perguntas:", String(error.message || "").slice(0, 160));
@@ -435,7 +482,13 @@ router.post("/answers", requireSyncKey, async (req, res) => {
 
         await productService.update(produto.id, atualizacao);
 
-        const perguntas = montarPerguntas(review);
+        // A validação oficial roda após salvar as respostas para que o payload
+        // use o estado persistido e devolva novas exigências do Mercado Livre.
+        const validacaoMl = await validarSemInterromper(produto.id);
+        const perguntas = adicionarPendenciasOficiais(
+            montarPerguntas(review),
+            validacaoMl.missing || []
+        );
 
         return res.json({
             success: true,
@@ -443,13 +496,14 @@ router.post("/answers", requireSyncKey, async (req, res) => {
             produto_id: produto.id,
             respondidas: Object.keys(attributeOverrides).length,
             perguntas,
+            validacao_ml: validacaoMl,
             resumo: {
                 total: perguntas.length,
                 obrigatorias: perguntas.filter(p => p.tipo === "obrigatoria").length,
                 condicionais: perguntas.filter(p => p.tipo === "condicional").length,
                 comerciais: perguntas.filter(p => p.tipo === "comercial").length
             },
-            pronto_para_publicar: Boolean(review.ready_to_publish)
+            pronto_para_publicar: Boolean(review.ready_to_publish && validacaoMl.available && validacaoMl.valid)
         });
     } catch (error) {
         console.error("[Entrevista] Falha ao salvar respostas:", String(error.message || "").slice(0, 160));
