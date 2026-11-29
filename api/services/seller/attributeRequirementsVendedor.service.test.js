@@ -107,7 +107,8 @@ test("medidas reais da embalagem ficam pendentes e nunca recebem estimativa", ()
     const result = buildRequirements({
         definitions: withPackage,
         identification: { brand: "Samsung", model: "Galaxy A15" },
-        seller: { condition: "used" }
+        seller: { condition: "used" },
+        requirePackageDimensions: true
     });
 
     const packagePending = result.pending.filter(item => item.id.startsWith("SELLER_PACKAGE_"));
@@ -118,6 +119,7 @@ test("medidas reais da embalagem ficam pendentes e nunca recebem estimativa", ()
         definitions: withPackage,
         identification: { brand: "Samsung", model: "Galaxy A15" },
         seller: { condition: "used" },
+        requirePackageDimensions: true,
         overrides: {
             SELLER_PACKAGE_WEIGHT: "450 g",
             SELLER_PACKAGE_HEIGHT: "6 cm",
