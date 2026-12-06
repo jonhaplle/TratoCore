@@ -1,6 +1,4 @@
 const { v2: cloudinary } = require("cloudinary");
-const fs = require("fs");
-
 function configured() {
     return Boolean(
         process.env.CLOUDINARY_CLOUD_NAME &&
