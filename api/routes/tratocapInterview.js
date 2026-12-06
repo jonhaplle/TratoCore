@@ -140,6 +140,7 @@ function classificarPergunta(pergunta) {
     const campo = String(pergunta.field || "");
 
     if (campo === "sale_price" || campo === "photos") return "comercial";
+    if (campo.startsWith("pre:")) return "obrigatoria";
     if (campo.startsWith("confirm_attribute:")) return "condicional";
     if (campo.startsWith("attribute:")) {
         const id = campo.replace("attribute:", "");
@@ -381,6 +382,7 @@ router.get("/interview/:album", requireSyncKey, async (req, res) => {
             },
             identificacao: review.identification || null,
             conflitos: review.identification?.conflicts || [],
+            pre_entrevista: review.pre_interview || null,
             perguntas,
             respostas_salvas: respostasSalvas,
             validacao_ml: validacaoMl,
@@ -539,6 +541,12 @@ router.post("/answers", requireSyncKey, async (req, res) => {
                 album,
                 identificacao: review.identification || null,
                 conflitos: review.identification?.conflicts || [],
+                pre_entrevista: review.pre_interview ? {
+                    familia: review.pre_interview.family,
+                    versao_roteiro: review.pre_interview.version,
+                    perguntas: review.pre_interview.questions,
+                    conhecidos: review.pre_interview.known
+                } : (mlAttributesAnteriores.entrevista?.pre_entrevista || null),
                 evidencias: review.evidence || [],
                 hipoteses: review.hypotheses || [],
                 atributos: normalizarParaJson(respostasCombinadas)

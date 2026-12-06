@@ -43,6 +43,9 @@ function cabecalhosEscrita() {
     const chave = chaveAdmin();
 
     if (!chave) {
+        if (window.__sessaoAtiva) {
+            return { "Content-Type": "application/json" };
+        }
         throw new Error("Informe a chave administrativa para editar ou excluir produtos.");
     }
 
@@ -732,8 +735,13 @@ async function publicarML(id, attributeOverrides = {}, options = {}) {
             body: JSON.stringify({ attributeOverrides })
         });
 
-        // 401/503: pede a chave e interrompe a tentativa de publicação.
+        // 401/503: com sessão online, volta ao login; sem sessão, mantém o
+        // fallback antigo por chave administrativa.
         if (response.status === 401 || response.status === 503) {
+            if (window.__sessaoAtiva) {
+                window.location.assign("/login.html?next=" + encodeURIComponent(window.location.pathname + window.location.search));
+                return;
+            }
             const erro = await response.json().catch(() => ({}));
             const digitada = window.prompt(
                 String(erro?.error || "Autorização necessária para publicar.") +

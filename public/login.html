@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Entrar — TratoCore</title>
+    <style>
+        :root { --azul:#1d4ed8; --texto:#172033; --fundo:#f4f6fb; --borda:#dbe1ee; }
+        * { box-sizing:border-box; }
+        body { margin:0; min-height:100vh; display:grid; place-items:center; background:var(--fundo); color:var(--texto); font-family:Inter,system-ui,sans-serif; padding:24px; }
+        .cartao { width:min(430px,100%); background:#fff; border:1px solid var(--borda); border-radius:18px; padding:28px; box-shadow:0 18px 50px rgba(23,32,51,.08); }
+        h1 { margin:0 0 6px; font-size:1.55rem; }
+        p { color:#66708a; margin:0 0 22px; line-height:1.5; }
+        label { display:block; font-weight:700; font-size:.88rem; margin:14px 0 6px; }
+        input { width:100%; border:1px solid var(--borda); border-radius:10px; padding:12px; font:inherit; }
+        button { width:100%; border:0; border-radius:10px; padding:13px; margin-top:20px; background:var(--azul); color:#fff; font:inherit; font-weight:700; cursor:pointer; }
+        button:disabled { opacity:.6; cursor:wait; }
+        .erro { min-height:20px; margin-top:12px; color:#b42318; font-size:.88rem; }
+        .rodape { margin-top:20px; text-align:center; font-size:.82rem; color:#66708a; }
+        .rodape a { color:var(--azul); }
+    </style>
+</head>
+<body>
+    <main class="cartao">
+        <h1>Entrar no TratoCore</h1>
+        <p>Acesso online ao painel, entrevistas e revisão de anúncios.</p>
+        <form id="form-login" autocomplete="on">
+            <label for="email">E-mail</label>
+            <input id="email" name="email" type="email" autocomplete="username" required>
+            <label for="password">Senha</label>
+            <input id="password" name="password" type="password" autocomplete="current-password" required>
+            <button id="entrar" type="submit">Entrar</button>
+            <div id="erro" class="erro" role="alert"></div>
+        </form>
+        <div class="rodape">
+            <a href="/index.html">Continuar no painel</a>
+        </div>
+    </main>
+    <script src="/login.js"></script>
+</body>
+</html>

@@ -12,17 +12,17 @@
 
   function saveKey() {
     const key = keyField.value.trim();
-    if (!key) throw new Error("Informe a chave administrativa.");
-    sessionStorage.setItem("googleDriveAdminKey", key);
+    if (key) sessionStorage.setItem("googleDriveAdminKey", key);
     return key;
   }
 
   async function api(path, options = {}) {
+    const key = saveKey();
     const response = await fetch(`/api/google-drive/oauth${path}`, {
       ...options,
       headers: {
-        Authorization: `Bearer ${saveKey()}`,
         "Content-Type": "application/json",
+        ...(key ? { Authorization: `Bearer ${key}` } : {}),
         ...(options.headers || {})
       }
     });

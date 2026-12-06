@@ -15,6 +15,8 @@ const mlRoutes = require("./routes/ml");
 const tratocapRoutes = require("./routes/tratocap");
 const versionRoutes = require("./routes/version");
 const vendedorRoutes = require("./routes/vendedor");
+const authRoutes = require("./routes/auth");
+const authService = require("./services/auth.service");
 const tratocapInterviewRoutes = require("./routes/tratocapInterview");
 const createDriveStatusRouter = require("./routes/driveStatus");
 const googleDriveService = require("./services/googleDriveService");
@@ -104,6 +106,9 @@ app.use("/api/version", versionRoutes);
 // MÃ³dulo independente de atendimento ao cliente.
 app.use("/api/vendedor", vendedorRoutes);
 
+// AutenticaÃ§Ã£o central online (cookie HttpOnly + PostgreSQL).
+app.use("/api/auth", authRoutes.router);
+
 // ======================================================
 // GOOGLE DRIVE
 // ======================================================
@@ -190,6 +195,8 @@ app.use((err, req, res, next) => {
 
 const PORT = process.env.PORT || 3000;
 
+authService.bootstrapAdmin().catch(error => { console.error("[Auth] Bootstrap indisponÃ­vel:", String(error.message || "").slice(0, 160)); });
+
 app.listen(PORT, () => {
 
     console.log("======================================");
@@ -230,13 +237,13 @@ app.listen(PORT, () => {
 
 
     // ------------------------------------------------------------------
-    // C1 - recuperação determinística dos álbuns do TratoCap.
+    // C1 - recuperaï¿½ï¿½o determinï¿½stica dos ï¿½lbuns do TratoCap.
     //
-    // Roda uma vez, logo após o servidor começar a escutar. Não usa timer:
+    // Roda uma vez, logo apï¿½s o servidor comeï¿½ar a escutar. Nï¿½o usa timer:
     // o scheduleAutoImport original (setTimeout + unref) se perdia quando
-    // o Render entrava em sleep, deixando álbuns sem produto para sempre.
+    // o Render entrava em sleep, deixando ï¿½lbuns sem produto para sempre.
     //
-    // Falha aqui NÃO derruba o servidor: apenas registra o erro.
+    // Falha aqui Nï¿½O derruba o servidor: apenas registra o erro.
     // ------------------------------------------------------------------
     (async () => {
         try {
@@ -244,30 +251,30 @@ app.listen(PORT, () => {
 
             // 1) C2 - reconstroi no disco o que a SyncQueue considera pendente.
             //
-            // O disco do Render é efêmero: após um deploy/restart o diretório
-            // de álbuns pode estar vazio mesmo havendo fotos na fila. Sem
-            // esta etapa, o C1 (que lista o DIRETÓRIO) via zero álbuns.
+            // O disco do Render ï¿½ efï¿½mero: apï¿½s um deploy/restart o diretï¿½rio
+            // de ï¿½lbuns pode estar vazio mesmo havendo fotos na fila. Sem
+            // esta etapa, o C1 (que lista o DIRETï¿½RIO) via zero ï¿½lbuns.
             //
             // `agendar: false` impede que timers de auto-import sejam criados
-            // aqui: quem importa em seguida é o C1, com a trava por álbum.
+            // aqui: quem importa em seguida ï¿½ o C1, com a trava por ï¿½lbum.
             if (typeof tratocap.recoverUnimportedAlbums === "function") {
                 const recuperados = await tratocap.recoverUnimportedAlbums({ agendar: false });
 
                 console.log(
-                    "[TratoCap][C2] Fila reconstruída:",
+                    "[TratoCap][C2] Fila reconstruï¿½da:",
                     (recuperados?.albums || []).length,
-                    "álbum(ns)",
+                    "ï¿½lbum(ns)",
                     JSON.stringify(recuperados?.albums || [])
                 );
             }
 
-            // 2) C1 - importa com a trava de concorrência, agora vendo o disco
-            // já reconstruído pela etapa acima.
+            // 2) C1 - importa com a trava de concorrï¿½ncia, agora vendo o disco
+            // jï¿½ reconstruï¿½do pela etapa acima.
             if (typeof tratocap.recuperarAlbunsNoBoot === "function") {
                 await tratocap.recuperarAlbunsNoBoot();
             }
         } catch (erro) {
-            console.error("[TratoCap][C1] Falha na recuperação de boot:", String(erro.message || "").slice(0, 200));
+            console.error("[TratoCap][C1] Falha na recuperaï¿½ï¿½o de boot:", String(erro.message || "").slice(0, 200));
         }
     })();
 

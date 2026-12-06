@@ -82,8 +82,13 @@ async function requisicao(url, options = {}) {
         json = null;
     }
 
-    // 401/503: pede a chave em vez de mostrar erro técnico ao vendedor.
+    // 401/503: com sessão online, volta ao login; sem sessão, mantém o
+    // fallback antigo por chave administrativa.
     if (response.status === 401 || response.status === 503) {
+        if (window.__sessaoAtiva) {
+            window.location.assign("/login.html?next=" + encodeURIComponent(window.location.pathname + window.location.search));
+            return { ok: false, status: response.status, json: json || {} };
+        }
         pedirChavePublicacao(json?.error || "Autorização necessária para publicar.");
     }
 
@@ -559,6 +564,17 @@ function renderEvidencias(revisao) {
             `);
         }
         blocos.push("</div>");
+    }
+
+    // entrevista prévia por família
+    const preEntrevista = revisao.pre_interview;
+    if (preEntrevista) {
+        blocos.push(`
+            <div class="evidencia">
+                <strong>Entrevista prévia: ${escapeHtml(preEntrevista.family?.name || "universal")}</strong>
+                <span>Informações conhecidas: ${escapeHtml((preEntrevista.known || []).length)} · Perguntas pendentes: ${escapeHtml((preEntrevista.questions || []).length)}</span>
+            </div>
+        `);
     }
 
     // evidências

@@ -758,6 +758,9 @@ function cabecalhosComChave() {
     const chave = lerChaveAdministrativa();
 
     if (!chave) {
+        if (window.__sessaoAtiva) {
+            return { "Content-Type": "application/json" };
+        }
         throw new Error("Informe a chave administrativa para salvar ou excluir produtos.");
     }
 

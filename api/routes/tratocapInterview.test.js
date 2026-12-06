@@ -683,3 +683,27 @@ test("persiste identificação, conflitos, origem e confiança da resposta", asy
     assert.equal(entrevista.identificacao.brand, "");
     assert.deepEqual(entrevista.evidencias, review.evidence);
 });
+
+test("persiste a família, versão e perguntas da entrevista prévia", async () => {
+    const review = reviewSmartphone();
+    review.pre_interview = {
+        family: { id: "celulares", name: "Celulares" },
+        version: "1.0.0",
+        questions: [{ field: "pre:storage", attribute_id: "PRE_STORAGE" }],
+        known: [{ field: "brand", value: "Samsung", source: "produto" }]
+    };
+    const { stubs, estado } = criarStubs({ produto: PRODUTO, review });
+    const router = carregar(stubs);
+
+    const r = await comChave(() => chamar(router, "POST", "/answers", {
+        body: { album: "album-pre", respostas: [{ atributo_id: "PRE_STORAGE", valor: "128GB" }] },
+        ...autorizado()
+    }));
+
+    assert.equal(r.status, 200);
+    const entrevista = estado.updates[0].dados.ml_attributes.entrevista;
+    assert.equal(entrevista.pre_entrevista.familia.id, "celulares");
+    assert.equal(entrevista.pre_entrevista.versao_roteiro, "1.0.0");
+    assert.equal(entrevista.pre_entrevista.perguntas[0].attribute_id, "PRE_STORAGE");
+    assert.equal(entrevista.atributos.PRE_STORAGE.value_name, "128GB");
+});

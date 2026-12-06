@@ -19,6 +19,7 @@ const attributeRequirements = require("../ml/attributeRequirements.service");
 const priceReference = require("../ml/priceReference.service");
 
 const identificationVendedor = require("./identificationVendedor.service");
+const categoryInterview = require("./categoryInterview.service");
 const listingCopy = require("./listingCopy.service");
 const attributeRequirementsVendedor = require("./attributeRequirementsVendedor.service");
 const { getCatalogEntry, getReferencePrice } = require("./productCatalog.service");
@@ -750,6 +751,27 @@ async function buildReview({
         questions.push({ field: "photos", question: "Envie pelo menos uma foto do produto.", options: [] });
     }
 
+    // Entrevista prévia por família: usa o mesmo produto/identificação e as
+    // respostas já salvas. Não substitui os atributos oficiais; apenas evita
+    // perguntas universais e específicas que já têm evidência.
+    const preInterview = categoryInterview.buildPreInterview({
+        product: product || {},
+        identification: identificationMerged,
+        seller: identified.seller,
+        answers: attributeOverrides,
+        observation,
+        category: spec?.category || null,
+        existingQuestions: questions
+    });
+    questions.push(...preInterview.questions);
+
+    // A entrevista prévia aparece antes das perguntas de atributos oficiais.
+    const preInterviewFields = new Set(preInterview.questions.map(item => item.field));
+    const orderedQuestions = [
+        ...preInterview.questions,
+        ...questions.filter(item => !preInterviewFields.has(item.field))
+    ];
+
     // ------------------------------------------------------------------
     // 8. PRONTO PARA PUBLICAR?
     // ------------------------------------------------------------------
@@ -811,6 +833,7 @@ async function buildReview({
             defects: identified.seller.defects
         },
         evidence: identified.evidence,
+        pre_interview: preInterview,
         hypotheses: [
             ...identified.hypotheses,
             ...(requirements?.hypotheses || [])
@@ -858,7 +881,7 @@ async function buildReview({
             hypotheses: requirements.hypotheses,
             ready: requirements.ready
         } : null,
-        questions: dedupeQuestions(questions),
+        questions: dedupeQuestions(orderedQuestions),
         // JSON estruturado da entrevista: cada valor mantém sua origem,
         // hipótese/confirmado e estado de validação para auditoria do anúncio.
         interview: {

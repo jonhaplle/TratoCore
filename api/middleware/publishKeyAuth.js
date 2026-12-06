@@ -1,4 +1,5 @@
 const crypto = require("crypto");
+const authService = require("../services/auth.service");
 
 /**
  * Autorização para ações que publicam anúncios de verdade.
@@ -27,9 +28,7 @@ function extrairChave(req) {
     return typeof corpo === "string" ? corpo.trim() : "";
 }
 
-function criar(req, res, next) {
-    res.set("Cache-Control", "no-store");
-
+function checkKey(req, res, next) {
     const esperada = process.env.TRATO_VENDEDOR_ADMIN_KEY;
 
     if (!esperada) {
@@ -52,6 +51,35 @@ function criar(req, res, next) {
     if (req.body && Object.hasOwn(req.body, "adminKey")) delete req.body.adminKey;
 
     return next();
+}
+
+function criar(req, res, next) {
+    res.set("Cache-Control", "no-store");
+
+    // Sessão online (cookie HttpOnly) é o caminho principal do painel.
+    // A chave administrativa continua aceita para integrações existentes.
+    // Sem cookie, o caminho permanece síncrono e compatível com os testes e
+    // com clientes que enviam Authorization.
+    const sessionToken = authService.getSessionToken(req);
+
+    if (!sessionToken) {
+        return checkKey(req, res, next);
+    }
+
+    authService.verifySession(sessionToken)
+        .then(user => {
+            if (!user) return checkKey(req, res, next);
+            if (user.role !== "admin") {
+                return res.status(403).json({
+                    success: false,
+                    code: "FORBIDDEN",
+                    error: "Esta conta não possui permissão administrativa."
+                });
+            }
+            req.user = user;
+            return next();
+        })
+        .catch(() => checkKey(req, res, next));
 }
 
 module.exports = criar;

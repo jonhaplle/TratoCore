@@ -94,7 +94,7 @@
     async function chamarApi(metodo, caminho, corpo) {
         const chave = chaveAdministrativa;
 
-        if (!chave) {
+        if (!chave && !window.__sessaoAtiva) {
             const erro = new Error("Informe a chave administrativa.");
             erro.semChave = true;
             throw erro;
@@ -104,7 +104,7 @@
             method: metodo,
             headers: {
                 "Content-Type": "application/json",
-                "Authorization": "Bearer " + chave
+                ...(chave ? { "Authorization": "Bearer " + chave } : {})
             }
         };
 

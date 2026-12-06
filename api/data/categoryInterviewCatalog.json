@@ -1,0 +1,271 @@
+{
+  "version": "1.0.0",
+  "universal": [
+    {
+      "id": "working",
+      "label": "O produto está funcionando?",
+      "type": "boolean",
+      "required": true,
+      "options": [
+        { "value": "true", "label": "Sim, funcionando" },
+        { "value": "false", "label": "Não / não testado" }
+      ],
+      "official_ids": ["ITEM_CONDITION"]
+    },
+    {
+      "id": "defects",
+      "label": "Quais defeitos conhecidos o produto possui?",
+      "type": "text",
+      "required": false,
+      "allow_unknown": true
+    },
+    {
+      "id": "wear",
+      "label": "Quais marcas de uso são visíveis ou conhecidas?",
+      "type": "text",
+      "required": false,
+      "allow_unknown": true
+    },
+    {
+      "id": "included_items",
+      "label": "O que está incluso no anúncio?",
+      "type": "text",
+      "required": false,
+      "allow_unknown": true,
+      "official_ids": ["ACCESSORIES"]
+    },
+    {
+      "id": "product_weight",
+      "label": "Qual é o peso do produto?",
+      "type": "number_unit",
+      "required": false,
+      "units": ["g", "kg"]
+    },
+    {
+      "id": "special_packaging",
+      "label": "O produto exige embalagem especial?",
+      "type": "boolean",
+      "required": false,
+      "options": [
+        { "value": "true", "label": "Sim" },
+        { "value": "false", "label": "Não" }
+      ]
+    }
+  ],
+  "families": {
+    "celulares": {
+      "name": "Celulares",
+      "keywords": ["celular", "smartphone", "telefone", "iphone", "galaxy", "moto", "realme", "xiaomi", "redmi", "poco", "android"],
+      "questions": [
+        { "id": "storage", "label": "Qual é o armazenamento interno?", "type": "choice", "required": true, "options": ["16GB", "32GB", "64GB", "128GB", "256GB", "512GB", "1TB"], "official_ids": ["INTERNAL_MEMORY"] },
+        { "id": "ram", "label": "Qual é a memória RAM?", "type": "choice", "required": false, "options": ["1GB", "2GB", "3GB", "4GB", "6GB", "8GB", "12GB", "16GB"], "official_ids": ["RAM"] },
+        { "id": "network", "label": "O aparelho é 4G ou 5G?", "type": "choice", "required": false, "options": ["4G", "5G"], "official_ids": ["CELLULAR_NETWORK"] },
+        { "id": "dual_sim", "label": "Aceita dois SIM cards ou eSIM?", "type": "choice", "required": false, "options": ["Dual SIM", "eSIM", "Dual SIM + eSIM", "Apenas um SIM"], "official_ids": ["IS_DUAL_SIM"] },
+        { "id": "screen_condition", "label": "Como está a tela e a traseira?", "type": "text", "required": false, "allow_unknown": true },
+        { "id": "battery_health", "label": "Qual é a saúde ou comportamento da bateria?", "type": "text", "required": false, "allow_unknown": true },
+        { "id": "functions_status", "label": "Câmeras, áudio, microfone e conectividade funcionam?", "type": "text", "required": false, "allow_unknown": true },
+        { "id": "locks", "label": "Há bloqueio de conta, operadora ou gerenciamento corporativo?", "type": "text", "required": true, "allow_unknown": true },
+        { "id": "repairs", "label": "Houve reparos anteriores? Quais?", "type": "text", "required": false, "allow_unknown": true }
+      ]
+    },
+    "tablets": {
+      "name": "Tablets",
+      "keywords": ["tablet", "ipad", "galaxy tab", "lenovo tab", "multilaser"],
+      "questions": [
+        { "id": "generation", "label": "Qual é a geração e a variante?", "type": "text", "required": true, "official_ids": ["MODEL", "VERSION"] },
+        { "id": "storage", "label": "Qual é o armazenamento interno?", "type": "choice", "required": true, "options": ["32GB", "64GB", "128GB", "256GB", "512GB"], "official_ids": ["INTERNAL_MEMORY"] },
+        { "id": "network", "label": "É somente Wi-Fi ou também tem rede móvel?", "type": "choice", "required": false, "options": ["Wi-Fi", "Wi-Fi + 4G", "Wi-Fi + 5G"], "official_ids": ["CONNECTIVITY"] },
+        { "id": "screen_size", "label": "Qual é o tamanho da tela?", "type": "text", "required": false },
+        { "id": "battery_health", "label": "Como está a bateria?", "type": "text", "required": false, "allow_unknown": true },
+        { "id": "pen_keyboard", "label": "Caneta e teclado estão inclusos?", "type": "text", "required": false, "allow_unknown": true },
+        { "id": "accessories", "label": "Quais acessórios acompanham?", "type": "text", "required": false, "allow_unknown": true }
+      ]
+    },
+    "videogames": {
+      "name": "Videogames",
+      "keywords": ["playstation", "ps2", "ps3", "ps4", "ps5", "xbox", "nintendo", "switch", "console", "videogame", "game cube", "wii"],
+      "questions": [
+        { "id": "generation", "label": "Qual é a geração do console?", "type": "text", "required": true, "official_ids": ["MODEL", "VERSION"] },
+        { "id": "storage", "label": "Qual é a capacidade de armazenamento?", "type": "text", "required": false, "official_ids": ["INTERNAL_MEMORY"] },
+        { "id": "region", "label": "Qual é a região do console?", "type": "text", "required": false, "allow_unknown": true },
+        { "id": "disc_drive", "label": "O leitor de discos funciona?", "type": "boolean", "required": false, "options": [{ "value": "true", "label": "Sim" }, { "value": "false", "label": "Não" }] },
+        { "id": "controllers", "label": "Quantos controles acompanham?", "type": "number", "required": false },
+        { "id": "cables_source", "label": "Cabos e fonte estão inclusos?", "type": "text", "required": false, "allow_unknown": true },
+        { "id": "noise_heat", "label": "Há ruídos, aquecimento ou defeitos?", "type": "text", "required": false, "allow_unknown": true }
+      ]
+    },
+    "controles_perifericos": {
+      "name": "Controles e periféricos",
+      "keywords": ["controle", "joystick", "gamepad", "dualshock", "dualsense", "controller", "volante", "periférico"],
+      "questions": [
+        { "id": "platform", "label": "Para qual plataforma é compatível?", "type": "text", "required": true },
+        { "id": "connection", "label": "Qual é a conexão?", "type": "choice", "required": false, "options": ["Bluetooth", "USB", "Sem fio proprietário", "Com fio"], "official_ids": ["CONNECTIVITY"] },
+        { "id": "analog_drift", "label": "Os analógicos apresentam drift ou falhas?", "type": "text", "required": false, "allow_unknown": true },
+        { "id": "buttons_status", "label": "Todos os botões funcionam?", "type": "boolean", "required": false, "options": [{ "value": "true", "label": "Sim" }, { "value": "false", "label": "Não" }] },
+        { "id": "battery", "label": "Como está a bateria e o carregamento?", "type": "text", "required": false, "allow_unknown": true },
+        { "id": "accessories", "label": "Quais acessórios acompanham?", "type": "text", "required": false, "allow_unknown": true }
+      ]
+    },
+    "eletronicos": {
+      "name": "Eletrônicos em geral",
+      "keywords": ["eletrônico", "eletronico", "aparelho", "receiver", "amplificador", "rádio", "radio", "som", "caixa de som"],
+      "questions": [
+        { "id": "functions", "label": "Quais funções o aparelho possui?", "type": "text", "required": true },
+        { "id": "power_source", "label": "Qual é a alimentação?", "type": "choice", "required": true, "options": ["Elétrico", "Bateria", "Bivolt", "Manual"], "official_ids": ["POWER_SUPPLY"] },
+        { "id": "voltage", "label": "Qual é a voltagem?", "type": "choice", "required": false, "options": ["110V", "220V", "Bivolt"], "when": { "field": "power_source", "in": ["Elétrico", "Bivolt"] }, "official_ids": ["VOLTAGE"] },
+        { "id": "connections", "label": "Quais conexões e entradas possui?", "type": "text", "required": false, "allow_unknown": true },
+        { "id": "compatibility", "label": "Possui alguma restrição de compatibilidade?", "type": "text", "required": false, "allow_unknown": true },
+        { "id": "functions_status", "label": "Todas as funções testadas funcionam?", "type": "text", "required": false, "allow_unknown": true }
+      ]
+    },
+    "eletrodomesticos": {
+      "name": "Eletrodomésticos",
+      "keywords": ["geladeira", "fogão", "fogao", "micro-ondas", "microondas", "máquina de lavar", "maquina de lavar", "liquidificador", "air fryer", "ventilador", "eletrodoméstico"],
+      "questions": [
+        { "id": "capacity", "label": "Qual é a capacidade do equipamento?", "type": "text", "required": false, "official_ids": ["CAPACITY"] },
+        { "id": "voltage", "label": "Qual é a voltagem?", "type": "choice", "required": true, "options": ["110V", "220V", "Bivolt"], "official_ids": ["VOLTAGE"] },
+        { "id": "power", "label": "Qual é a potência?", "type": "text", "required": false, "official_ids": ["POWER"] },
+        { "id": "dimensions", "label": "Quais são as medidas do equipamento?", "type": "text", "required": false },
+        { "id": "noise_leak", "label": "Há ruídos, vazamentos ou falhas?", "type": "text", "required": false, "allow_unknown": true },
+        { "id": "components", "label": "Quais componentes e acessórios acompanham?", "type": "text", "required": false, "allow_unknown": true }
+      ]
+    },
+    "ferramentas": {
+      "name": "Ferramentas",
+      "keywords": ["furadeira", "parafusadeira", "serra", "esmerilhadeira", "ferramenta", "chave de impacto", "compressor", "makita", "bosch", "dewalt"],
+      "questions": [
+        { "id": "power_source", "label": "A ferramenta é elétrica, a bateria ou manual?", "type": "choice", "required": true, "options": ["Elétrica", "Bateria", "Manual"], "official_ids": ["POWER_SUPPLY"] },
+        { "id": "voltage", "label": "Qual é a voltagem?", "type": "choice", "required": false, "options": ["110V", "220V", "Bivolt"], "when": { "field": "power_source", "in": ["Elétrica", "Bivolt"] }, "official_ids": ["VOLTAGE"] },
+        { "id": "power_capacity", "label": "Qual é a potência ou capacidade?", "type": "text", "required": false, "official_ids": ["POWER"] },
+        { "id": "chuck", "label": "Qual é o encaixe ou padrão?", "type": "text", "required": false },
+        { "id": "rotation_torque", "label": "Qual é a rotação ou torque?", "type": "text", "required": false },
+        { "id": "motor_cable", "label": "Como estão motor, cabo e componentes?", "type": "text", "required": false, "allow_unknown": true },
+        { "id": "accessories", "label": "Quais acessórios acompanham?", "type": "text", "required": false, "allow_unknown": true }
+      ]
+    },
+    "audio": {
+      "name": "Áudio",
+      "keywords": ["caixa de som", "alto-falante", "amplificador", "receiver", "rádio", "radio", "microfone", "fone", "headset", "soundbar", "tocador"],
+      "questions": [
+        { "id": "audio_type", "label": "Qual é o tipo de equipamento de áudio?", "type": "text", "required": true },
+        { "id": "power", "label": "Qual é a potência?", "type": "text", "required": false, "official_ids": ["POWER"] },
+        { "id": "channels", "label": "Quantos canais?", "type": "text", "required": false },
+        { "id": "impedance", "label": "Qual é a impedância?", "type": "text", "required": false },
+        { "id": "connections", "label": "Quais conexões possui?", "type": "text", "required": false, "allow_unknown": true },
+        { "id": "bluetooth", "label": "Possui Bluetooth? Qual versão?", "type": "text", "required": false, "allow_unknown": true },
+        { "id": "speaker_condition", "label": "Como estão os alto-falantes?", "type": "text", "required": false, "allow_unknown": true }
+      ]
+    },
+    "cameras": {
+      "name": "Câmeras e fotografia",
+      "keywords": ["câmera", "camera", "dslr", "mirrorless", "lente", "objetiva", "canon", "nikon", "sony alpha", "fotografia"],
+      "questions": [
+        { "id": "camera_type", "label": "Qual é o tipo de equipamento?", "type": "text", "required": true },
+        { "id": "resolution", "label": "Qual é a resolução?", "type": "text", "required": false },
+        { "id": "sensor", "label": "Qual é o tipo de sensor?", "type": "text", "required": false, "allow_unknown": true },
+        { "id": "lens_mount", "label": "Qual é a lente e a montagem?", "type": "text", "required": false, "allow_unknown": true },
+        { "id": "zoom", "label": "Qual é o zoom?", "type": "text", "required": false },
+        { "id": "shutter_focus", "label": "O obturador e o foco funcionam?", "type": "text", "required": false, "allow_unknown": true },
+        { "id": "battery", "label": "Como está a bateria?", "type": "text", "required": false, "allow_unknown": true },
+        { "id": "accessories", "label": "Quais acessórios acompanham?", "type": "text", "required": false, "allow_unknown": true }
+      ]
+    },
+    "informatica": {
+      "name": "Informática",
+      "keywords": ["notebook", "laptop", "desktop", "computador", "monitor", "placa de vídeo", "placa de video", "processador", "memória ram", "ssd", "hd", "teclado", "mouse"],
+      "questions": [
+        { "id": "info_type", "label": "É notebook, desktop, monitor, componente ou periférico?", "type": "choice", "required": true, "options": ["Notebook", "Desktop", "Monitor", "Componente", "Periférico"] },
+        { "id": "processor", "label": "Qual é o processador?", "type": "text", "required": false, "official_ids": ["PROCESSOR"] },
+        { "id": "ram", "label": "Qual é a memória RAM?", "type": "text", "required": false, "official_ids": ["RAM"] },
+        { "id": "storage", "label": "Qual é o armazenamento?", "type": "text", "required": false, "official_ids": ["INTERNAL_MEMORY"] },
+        { "id": "gpu", "label": "Qual é a placa de vídeo?", "type": "text", "required": false, "official_ids": ["GPU"] },
+        { "id": "screen_resolution", "label": "Qual é a tela e a resolução?", "type": "text", "required": false },
+        { "id": "os", "label": "Qual é o sistema operacional?", "type": "text", "required": false, "official_ids": ["OPERATING_SYSTEM"] },
+        { "id": "connections", "label": "Quais conexões possui?", "type": "text", "required": false, "allow_unknown": true }
+      ]
+    },
+    "antiguidades": {
+      "name": "Antiguidades",
+      "keywords": ["antigo", "antiguidade", "vintage", "coleção", "colecao", "século", "seculo", "relíquia", "reliquia"],
+      "questions": [
+        { "id": "object_type", "label": "Qual é o tipo de objeto?", "type": "text", "required": true },
+        { "id": "material", "label": "Qual é o material?", "type": "text", "required": false, "official_ids": ["MATERIAL"] },
+        { "id": "maker_origin", "label": "Fabricante, autor ou origem conhecidos?", "type": "text", "required": false, "allow_unknown": true },
+        { "id": "era", "label": "Qual é a época estimada?", "type": "text", "required": false, "allow_unknown": true },
+        { "id": "marks", "label": "Quais marcas, inscrições ou etiquetas existem?", "type": "text", "required": false, "allow_unknown": true },
+        { "id": "dimensions", "label": "Quais são as dimensões?", "type": "text", "required": false },
+        { "id": "restoration", "label": "Houve restaurações?", "type": "text", "required": false, "allow_unknown": true },
+        { "id": "damage_missing", "label": "Há danos ou partes faltantes?", "type": "text", "required": false, "allow_unknown": true }
+      ]
+    },
+    "colecionaveis": {
+      "name": "Colecionáveis",
+      "keywords": ["colecionável", "colecionavel", "action figure", "boneco", "card", "figurinha", "edição limitada", "edicao limitada", "série", "serie", "coleção"],
+      "questions": [
+        { "id": "collection_type", "label": "Qual é o tipo de coleção?", "type": "text", "required": true },
+        { "id": "manufacturer", "label": "Qual é o fabricante?", "type": "text", "required": false, "official_ids": ["MANUFACTURER"] },
+        { "id": "series", "label": "Qual é a série?", "type": "text", "required": false },
+        { "id": "edition", "label": "Qual é a edição?", "type": "text", "required": false },
+        { "id": "year", "label": "Qual é o ano?", "type": "text", "required": false },
+        { "id": "number_id", "label": "Qual é o número ou identificação?", "type": "text", "required": false },
+        { "id": "original_packaging", "label": "A embalagem original está inclusa?", "type": "boolean", "required": false, "options": [{ "value": "true", "label": "Sim" }, { "value": "false", "label": "Não" }] },
+        { "id": "authenticity", "label": "Há autenticidade verificável?", "type": "text", "required": false, "allow_unknown": true }
+      ]
+    },
+    "utensilios_domesticos": {
+      "name": "Utensílios domésticos",
+      "keywords": ["panela", "prato", "copo", "utensílio", "utensilio", "cozinha", "talher", "travessa", "jarra", "assadeira"],
+      "questions": [
+        { "id": "utensil_type", "label": "Qual é o tipo de utensílio?", "type": "text", "required": true },
+        { "id": "material", "label": "Qual é o material?", "type": "text", "required": false, "official_ids": ["MATERIAL"] },
+        { "id": "color", "label": "Qual é a cor?", "type": "text", "required": false, "official_ids": ["COLOR"] },
+        { "id": "capacity", "label": "Qual é a capacidade?", "type": "text", "required": false, "official_ids": ["CAPACITY"] },
+        { "id": "dimensions", "label": "Quais são as dimensões?", "type": "text", "required": false },
+        { "id": "pieces", "label": "Quantas peças acompanham?", "type": "number", "required": false },
+        { "id": "use_restrictions", "label": "Pode ir ao fogo, micro-ondas ou lava-louças?", "type": "text", "required": false, "allow_unknown": true }
+      ]
+    },
+    "moveis": {
+      "name": "Móveis",
+      "keywords": ["móvel", "movel", "cadeira", "mesa", "sofá", "sofa", "estante", "armário", "armario", "cama", "gaveta", "rack"],
+      "questions": [
+        { "id": "furniture_type", "label": "Qual é o tipo de móvel?", "type": "text", "required": true },
+        { "id": "material", "label": "Qual é o material?", "type": "text", "required": false, "official_ids": ["MATERIAL"] },
+        { "id": "brand", "label": "Qual é a marca ou fabricante?", "type": "text", "required": false, "official_ids": ["BRAND"] },
+        { "id": "height", "label": "Qual é a altura?", "type": "number_unit", "required": false, "units": ["cm", "m"] },
+        { "id": "width", "label": "Qual é a largura?", "type": "number_unit", "required": false, "units": ["cm", "m"] },
+        { "id": "depth", "label": "Qual é a profundidade?", "type": "number_unit", "required": false, "units": ["cm", "m"] },
+        { "id": "structural", "label": "Como está a estrutura?", "type": "text", "required": false, "allow_unknown": true },
+        { "id": "doors_drawers", "label": "Portas, gavetas e ferragens funcionam?", "type": "text", "required": false, "allow_unknown": true }
+      ]
+    },
+    "roupas": {
+      "name": "Roupas",
+      "keywords": ["camisa", "camiseta", "calça", "calca", "vestido", "blusa", "jaqueta", "bermuda", "roupa", "sapato", "tênis", "tenis"],
+      "questions": [
+        { "id": "clothing_type", "label": "Qual é o tipo de peça?", "type": "text", "required": true },
+        { "id": "brand", "label": "Qual é a marca?", "type": "text", "required": false, "official_ids": ["BRAND"] },
+        { "id": "label_size", "label": "Qual é o tamanho da etiqueta?", "type": "text", "required": false },
+        { "id": "measurements", "label": "Quais são as medidas reais?", "type": "text", "required": false },
+        { "id": "material", "label": "Qual é o material ou composição?", "type": "text", "required": false, "official_ids": ["MATERIAL"] },
+        { "id": "color", "label": "Qual é a cor?", "type": "text", "required": false, "official_ids": ["COLOR"] },
+        { "id": "stains_holes", "label": "Há manchas, furos ou desgastes?", "type": "text", "required": false, "allow_unknown": true },
+        { "id": "original_tag", "label": "Etiqueta e embalagem original existem?", "type": "text", "required": false, "allow_unknown": true }
+      ]
+    },
+    "pecas_acessorios": {
+      "name": "Peças e acessórios",
+      "keywords": ["peça", "peca", "acessório", "acessorio", "carregador", "cabo", "fonte", "bateria", "controle remoto", "repuesto", "suporte"],
+      "questions": [
+        { "id": "part_type", "label": "Qual é o tipo da peça ou acessório?", "type": "text", "required": true },
+        { "id": "manufacturer", "label": "Qual é o fabricante?", "type": "text", "required": false, "official_ids": ["MANUFACTURER"] },
+        { "id": "part_number", "label": "Qual é o código ou referência?", "type": "text", "required": false, "official_ids": ["MODEL"] },
+        { "id": "application", "label": "Qual é a aplicação?", "type": "text", "required": false },
+        { "id": "compatible_brand_model", "label": "Quais marcas e modelos são compatíveis?", "type": "text", "required": false },
+        { "id": "compatibility_years", "label": "Qual é o ano ou faixa de compatibilidade?", "type": "text", "required": false, "allow_unknown": true },
+        { "id": "connectors", "label": "Quais conectores e encaixes possui?", "type": "text", "required": false, "allow_unknown": true },
+        { "id": "function_test", "label": "A peça foi testada e funciona?", "type": "text", "required": false, "allow_unknown": true }
+      ]
+    }
+  }
+}
