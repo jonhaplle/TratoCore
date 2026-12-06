@@ -28,35 +28,36 @@ function driveProxyUrl(fileId) {
     return "/api/product-images/drive/" + encodeURIComponent(fileId);
 }
 
+function normalizeCondition(value) {
+    const text = String(value ?? "").trim().toLowerCase();
+    return text === "new" || text === "used" ? text : null;
+}
+
 function normalizeImageFields(product) {
     if (!product) return product;
 
     const mainDriveUrl = driveProxyUrl(product.drive_file_id);
+    const mainLocalUrl = normalizeImageUrl(product.original_url) || fallbackOriginal(product.file_name);
+    const mainLocalThumb = normalizeImageUrl(product.thumb_url) || fallbackThumb(product.file_name);
 
-    if (mainDriveUrl) {
-        product.thumb_url = mainDriveUrl;
-        product.original_url = mainDriveUrl;
-    } else {
-        product.thumb_url = normalizeImageUrl(product.thumb_url) || fallbackThumb(product.file_name);
-        product.original_url = normalizeImageUrl(product.original_url) || fallbackOriginal(product.file_name);
-    }
+    // A interface continua recebendo a URL proxy no thumb; o caminho local
+    // original é preservado para identificação e outros consumidores que
+    // precisam do arquivo real.
+    product.thumb_url = mainDriveUrl || mainLocalThumb;
+    product.original_url = mainLocalUrl || mainDriveUrl;
+    product.drive_url = mainDriveUrl || null;
 
     if (Array.isArray(product.images)) {
         product.images = product.images.map(img => {
             const driveUrl = driveProxyUrl(img.drive_file_id);
-
-            if (driveUrl) {
-                return {
-                    ...img,
-                    thumb_url: driveUrl,
-                    original_url: driveUrl
-                };
-            }
+            const localOriginal = normalizeImageUrl(img.original_url) || fallbackOriginal(img.file_name);
+            const localThumb = normalizeImageUrl(img.thumb_url) || fallbackThumb(img.file_name);
 
             return {
                 ...img,
-                thumb_url: normalizeImageUrl(img.thumb_url) || fallbackThumb(img.file_name),
-                original_url: normalizeImageUrl(img.original_url) || fallbackOriginal(img.file_name)
+                thumb_url: driveUrl || localThumb,
+                original_url: localOriginal || driveUrl,
+                drive_url: driveUrl || null
             };
         });
     }
@@ -187,10 +188,7 @@ async function getById(id) {
     product.sale_price = Number(product.sale_price || 0);
     product.quantity = Math.max(1, Number(product.quantity || 1));
 
-    product.condition =
-        String(product.condition || "used").toLowerCase() === "new"
-            ? "new"
-            : "used";
+    product.condition = normalizeCondition(product.condition);
 
     product.ml_listing_type =
         product.ml_listing_type || "gold_pro";
@@ -255,7 +253,7 @@ async function create(product) {
         product.generation || "",
         product.version || "",
         product.color || "",
-        product.condition || "used",
+        normalizeCondition(product.condition),
         Number(product.ai_confidence || 0)
     ];
 
@@ -311,7 +309,7 @@ async function update(id, product) {
         product.generation || "",
         product.version || "",
         product.color || "",
-        product.condition || "used",
+        normalizeCondition(product.condition),
         Number(product.ai_confidence || 0),
         product.ml_attributes || product.attributes || null,
         product.ml_category_id || null,

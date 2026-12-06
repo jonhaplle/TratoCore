@@ -333,6 +333,131 @@ test("GTIN pendente vira EMPTY_GTIN_REASON na revisão", async () => {
     assert.ok(review.questions.some(item => item.attribute_id === "EMPTY_GTIN_REASON"));
 });
 
+test("condição NULL gera pergunta e não é preenchida como usada", async () => {
+    const { stubs, product, itemStub } = makeStubs();
+    stubs["../productService"].getById = async () => ({ ...product, condition: null });
+    stubs["./identificationVendedor.service"].identify = async () => ({
+        identification: {},
+        seller: { observation: "", condition: "", working: null, accessories: [], defects: [] },
+        evidence: [],
+        hypotheses: [],
+        questions: [],
+        confidence: { score: 0, level: "LOW" },
+        images: { supplied: 3, analyzed: 3 },
+        ai: { ok: true, provider: "simulado", error: null },
+        warnings: []
+    });
+
+    const { seller } = load(stubs, itemStub);
+    const review = await seller.buildReview({ productId: 901, skipPrice: true });
+
+    const perguntasCondicao = review.questions.filter(item =>
+        item.attribute_id === "ITEM_CONDITION" || item.field === "condition"
+    );
+    assert.equal(perguntasCondicao.length, 1);
+    assert.equal(review.attributes.filled.some(item => item.id === "ITEM_CONDITION"), false);
+    assert.ok(review.attributes.pending.some(item => item.id === "ITEM_CONDITION"));
+});
+
+test("resposta de condição persistida é confirmada e remove a pergunta", async () => {
+    const { stubs, product, itemStub } = makeStubs();
+    stubs["../productService"].getById = async () => ({
+        ...product,
+        condition: null,
+        ml_attributes: {
+            entrevista: {
+                atributos: {
+                    ITEM_CONDITION: { value_name: "Usado" }
+                }
+            }
+        }
+    });
+    stubs["./identificationVendedor.service"].identify = async () => ({
+        identification: {},
+        seller: { observation: "", condition: "", working: null, accessories: [], defects: [] },
+        evidence: [],
+        hypotheses: [],
+        questions: [],
+        confidence: { score: 0, level: "LOW" },
+        images: { supplied: 3, analyzed: 3 },
+        ai: { ok: true, provider: "simulado", error: null },
+        warnings: []
+    });
+
+    const { seller } = load(stubs, itemStub);
+    const review = await seller.buildReview({ productId: 901, skipPrice: true });
+
+    const conditionFilled = review.attributes.filled.find(item => item.id === "ITEM_CONDITION");
+    assert.equal(conditionFilled.value_name, "Usado");
+    assert.equal(conditionFilled.origin, "seller");
+    assert.equal(conditionFilled.confidence, "confirmed");
+    assert.equal(review.questions.some(item => item.attribute_id === "ITEM_CONDITION" || item.field === "condition"), false);
+});
+
+test("conflito visual bloqueia a revisão e vira pergunta", async () => {
+    const { stubs, product, itemStub } = makeStubs();
+    stubs["../productService"].getById = async () => ({ ...product, brand: "", model: "" });
+    stubs["./identificationVendedor.service"].identify = async () => ({
+        identification: {},
+        seller: { observation: "", condition: "used", working: null, accessories: [], defects: [] },
+        evidence: [],
+        hypotheses: [],
+        conflicts: [{ field: "brand", values: ["SONY", "Samsung"], reason: "Fotos divergentes." }],
+        questions: [{
+            field: "confirm_attribute:brand",
+            attribute_id: "BRAND",
+            question: "As fotos divergem sobre marca. Qual é o valor correto?",
+            options: [{ value: "SONY", label: "SONY" }, { value: "Samsung", label: "Samsung" }],
+            source: "photo_conflict"
+        }],
+        confidence: { score: 0, level: "LOW" },
+        images: { supplied: 2, analyzed: 2 },
+        ai: { ok: true, provider: "simulado", error: null },
+        warnings: []
+    });
+
+    const { seller } = load(stubs, itemStub);
+    const review = await seller.buildReview({ productId: 901, skipPrice: true });
+
+    assert.equal(review.identification.conflicts.length, 1);
+    assert.ok(review.questions.some(item => item.attribute_id === "BRAND" && item.source === "photo_conflict"));
+    assert.ok(review.blocked_by.some(item => /divergiram/.test(item)));
+});
+
+test("valor explícito do vendedor resolve conflito visual", async () => {
+    const { stubs, product, itemStub } = makeStubs();
+    stubs["../productService"].getById = async () => ({ ...product, brand: "", model: "" });
+    stubs["./identificationVendedor.service"].identify = async () => ({
+        identification: {},
+        seller: { observation: "", condition: "used", working: null, accessories: [], defects: [] },
+        evidence: [],
+        hypotheses: [],
+        conflicts: [{ field: "brand", values: ["SONY", "Samsung"], reason: "Fotos divergentes." }],
+        questions: [{
+            field: "confirm_attribute:brand",
+            attribute_id: "BRAND",
+            question: "As fotos divergem sobre marca. Qual é o valor correto?",
+            options: [{ value: "SONY", label: "SONY" }, { value: "Samsung", label: "Samsung" }],
+            source: "photo_conflict"
+        }],
+        confidence: { score: 0, level: "LOW" },
+        images: { supplied: 2, analyzed: 2 },
+        ai: { ok: true, provider: "simulado", error: null },
+        warnings: []
+    });
+
+    const { seller } = load(stubs, itemStub);
+    const review = await seller.buildReview({
+        productId: 901,
+        skipPrice: true,
+        overrides: { brand: "SONY" }
+    });
+
+    assert.deepEqual(review.identification.conflicts, []);
+    assert.equal(review.questions.some(item => item.attribute_id === "BRAND" && item.source === "photo_conflict"), false);
+    assert.equal(review.blocked_by.some(item => /divergiram/.test(item)), false);
+});
+
 test("publicar sem aprovação explícita é recusado", async () => {
     const { stubs, itemStub, calls } = makeStubs();
     const { seller } = load(stubs, itemStub);

@@ -462,7 +462,9 @@ function buildRequirements({
         // Opcionais vindos sÃ³ do catÃ¡logo nÃ£o sÃ£o hipÃ³teses obrigatÃ³rias:
         // entram como preenchidos para enriquecer o anÃºncio.
         const described = describe(definition, raw, origin, {
-            confidence: origin === "catalog_hypothesis" ? "hypothesis" : "inferred",
+            confidence: origin === "catalog_hypothesis"
+                ? "hypothesis"
+                : (definition.id === "ITEM_CONDITION" && origin === "seller" ? "confirmed" : "inferred"),
             note: origin === "catalog_hypothesis" ? (catalog._reason || "") : ""
         });
 

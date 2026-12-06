@@ -539,6 +539,22 @@ function renderEvidencias(revisao) {
         `);
     }
 
+    // conflitos entre fotos
+    const conflitos = revisao.identification?.conflicts || [];
+    if (conflitos.length) {
+        blocos.push('<div class="subtitulo-bloco">Divergências entre fotos</div>');
+        blocos.push('<div class="lista-evidencia">');
+        for (const item of conflitos) {
+            blocos.push(`
+                <div class="evidencia hipotese">
+                    <strong>${escapeHtml(item.field)}: ${escapeHtml((item.values || []).join(" / "))}</strong>
+                    <span>${escapeHtml(item.reason || "Confirme o valor correto antes de publicar.")}</span>
+                </div>
+            `);
+        }
+        blocos.push("</div>");
+    }
+
     // evidências
     const evidencias = revisao.evidence || [];
     if (evidencias.length) {
@@ -548,7 +564,7 @@ function renderEvidencias(revisao) {
             blocos.push(`
                 <div class="evidencia">
                     <strong>${escapeHtml(item.field)}: ${escapeHtml(item.value)}</strong>
-                    <span>Origem: ${escapeHtml(item.source || "")}</span>
+                    <span>Origem: ${escapeHtml(item.source || "")}${item.photo ? ` · Foto ${escapeHtml(item.photo)}` : ""}${item.image_origin ? ` · ${escapeHtml(item.image_origin)}` : ""}</span>
                 </div>
             `);
         }
@@ -684,6 +700,7 @@ function renderPerguntas(revisao) {
         return `
             <div class="pergunta">
                 <p>${escapeHtml(pergunta.question)}</p>
+                ${pergunta.source === "photo_conflict" ? `<div class="nota-atributo">${escapeHtml(pergunta.note || "As fotos apresentaram valores diferentes para este campo.")}</div>` : ""}
                 ${botoes ? `<div class="opcoes">${botoes}</div>` : ""}
                 ${entrada}
             </div>
@@ -1122,6 +1139,11 @@ function responderPergunta(botao) {
     if (atributo) {
         estado.atributos[atributo] = { value_name: valor };
         atualizarAprovacao();
+        if (campo.startsWith("confirm_attribute:")) {
+            // O conflito precisa ser recalculado para sair da revisão e
+            // passar a ser um atributo confirmado pelo vendedor.
+            analisar({ apenasManual: true });
+        }
     }
 }
 

@@ -173,7 +173,8 @@ function readImageAsBase64(source) {
         absolute,
         mime,
         base64: fs.readFileSync(absolute, "base64"),
-        bytes: stat.size
+        bytes: stat.size,
+        origin: "local"
     };
 }
 
@@ -215,12 +216,101 @@ async function readDriveImageAsBase64(image, getDriveFileStream = null) {
             mime: clean(image?.mime_type) || "image/jpeg",
             base64: fs.readFileSync(absolute, "base64"),
             bytes: stat.size,
+            origin: "drive",
             cleanup: () => fs.promises.rm(dir, { recursive: true, force: true }).catch(() => {})
         };
     } catch (error) {
         await fs.promises.rm(dir, { recursive: true, force: true }).catch(() => {});
         throw error;
     }
+}
+
+/**
+ * Junta o que cada foto comprovou. Campos já identificados não são
+ * sobrescritos por outra foto; fatos/evidências são acumulados e
+ * deduplicados. O resultado continua sendo consumido pelo
+ * identificationFromAnalysis existente.
+ */
+function mergeVisionAnalyses(analyses = []) {
+    const valid = analyses.filter(Boolean);
+    if (!valid.length) return null;
+    if (valid.length === 1) return valid[0];
+
+    const merged = {
+        ...valid[0],
+        identification: { ...(valid[0].identification || {}) },
+        facts: [],
+        evidence: [],
+        hypotheses: [],
+        conflicts: [],
+        visible_characteristics: [],
+        caracteristicas_visiveis: [],
+        confidence: { score: 0, level: "LOW" }
+    };
+
+    const fields = ["brand", "line", "model", "version", "capacity", "color", "product_type"];
+    const valuesByField = new Map();
+
+    for (const analysis of valid) {
+        const identification = analysis.identification || {};
+
+        for (const field of fields) {
+            const value = clean(analysis[field] || identification[field]);
+            if (!value) continue;
+
+            if (!valuesByField.has(field)) valuesByField.set(field, new Map());
+            const values = valuesByField.get(field);
+            const key = normalize(value);
+            if (!values.has(key)) values.set(key, value);
+        }
+
+        merged.facts.push(...(Array.isArray(analysis.facts) ? analysis.facts : []));
+        const evidences = (Array.isArray(analysis.evidence) ? analysis.evidence : []).map(item => ({
+            ...item,
+            photo: item?.photo ?? analysis.photo_index ?? null,
+            image_origin: item?.image_origin ?? analysis.photo_origin ?? null
+        }));
+        merged.evidence.push(...evidences);
+        merged.hypotheses.push(...(Array.isArray(analysis.hypotheses) ? analysis.hypotheses : []));
+        merged.visible_characteristics.push(...(Array.isArray(analysis.visible_characteristics) ? analysis.visible_characteristics : []));
+        merged.caracteristicas_visiveis.push(...(Array.isArray(analysis.caracteristicas_visiveis) ? analysis.caracteristicas_visiveis : []));
+
+        const score = Number(analysis.confidence?.score || 0);
+        if (score > Number(merged.confidence.score || 0)) {
+            merged.confidence = {
+                score,
+                level: analysis.confidence?.level || merged.confidence.level
+            };
+        }
+
+        if (!merged.capacity_hypothesis && analysis.capacity_hypothesis) {
+            merged.capacity_hypothesis = analysis.capacity_hypothesis;
+        }
+    }
+
+    // Não escolher o primeiro valor quando as fotos divergirem. Um campo
+    // conflitante fica desconhecido e vira pergunta de confirmação.
+    for (const [field, values] of valuesByField.entries()) {
+        const distinct = [...values.values()];
+        if (distinct.length === 1) {
+            merged[field] = distinct[0];
+            merged.identification[field] = distinct[0];
+        } else {
+            merged[field] = "";
+            merged.identification[field] = "";
+            merged.conflicts.push({
+                field,
+                values: distinct,
+                reason: "Fotos diferentes apresentaram valores divergentes para este campo."
+            });
+        }
+    }
+
+    merged.facts = [...new Set(merged.facts.filter(Boolean))];
+    merged.visible_characteristics = [...new Set(merged.visible_characteristics.filter(Boolean))];
+    merged.caracteristicas_visiveis = [...new Set(merged.caracteristicas_visiveis.filter(Boolean))];
+
+    return merged;
 }
 
 function normalizeLocalPath(url) {
@@ -301,64 +391,112 @@ async function identify({ images = [], imageUrl = "", sellerObservation = "", de
     }
 
     // A análise visual tenta primeiro o Gemini (nuvem) e, se a chave estiver
-    // inválida ou a rede falhar, usa o modelo de visão local (Ollama). Sem
-    // nenhum dos dois, devolvemos a identificação declarada pelo vendedor.
+    // inválida ou a rede falhar, usa o modelo de visão local (Ollama). Cada
+    // foto é enviada à IA; os resultados são consolidados pelo merge abaixo.
     let analysis = null;
     let analysisError = null;
     let aiProvider = null;
+    const successes = [];
+    const failures = [];
+    const providers = [];
+    const analyzedOrigins = [];
+    let deliveredToAi = 0;
 
     // Chave recusada pelo Google não deve custar uma chamada por análise.
     const geminiUsable = readable.length ? await geminiHealth.isAvailable() : false;
-
-    if (readable.length && geminiUsable) {
-        try {
-            analysis = await analisarImagem(
-                readable[0].absolute,
-                null,
-                declarations.text
-            );
-            aiProvider = "gemini";
-        } catch (error) {
-            analysisError = error.message || "IA em nuvem indisponível.";
-        }
-    } else if (readable.length && !geminiUsable) {
-        analysisError = "chave do Gemini não aceita pelo Google";
-    }
-
     const localEnabled = typeof localVision?.isEnabled === "function"
         ? localVision.isEnabled()
         : true;
 
-    if (!analysis && readable.length && localVision && localEnabled) {
-        // Fallback local: mesmo contrato de saída, só sem a nuvem.
-        try {
-            const local = await localVision.analyzeImage(
-                readable[0].absolute,
-                declarations.text
-            );
+    for (const [imageIndex, image] of readable.entries()) {
+        let imageAnalysis = null;
+        let delivered = false;
 
-            if (local) {
-                analysis = toGeminiShape(local);
-                aiProvider = `local:${local.model_used}`;
-                analysisError = null;
+        if (geminiUsable) {
+            delivered = true;
+            try {
+                imageAnalysis = await analisarImagem(
+                    image.absolute,
+                    null,
+                    declarations.text
+                );
+                providers.push("gemini");
+            } catch (error) {
+                failures.push(`Gemini: ${error.message || "indisponível"}`);
             }
-        } catch (localError) {
-            analysisError = `${analysisError || ""} | visão local: ${localError.message}`;
         }
+
+        if (!imageAnalysis && localVision && localEnabled) {
+            delivered = true;
+            try {
+                const local = await localVision.analyzeImage(
+                    image.absolute,
+                    declarations.text
+                );
+
+                if (local) {
+                    imageAnalysis = toGeminiShape(local);
+                    providers.push(`local:${local.model_used}`);
+                }
+            } catch (localError) {
+                failures.push(`visão local: ${localError.message}`);
+            }
+        }
+
+        if (delivered) deliveredToAi += 1;
+
+        if (imageAnalysis) {
+            imageAnalysis = {
+                ...imageAnalysis,
+                photo_index: imageIndex + 1,
+                photo_origin: image.origin || "local"
+            };
+            successes.push(imageAnalysis);
+            analyzedOrigins.push(image.origin || "local");
+        }
+    }
+
+    analysis = mergeVisionAnalyses(successes);
+    aiProvider = [...new Set(providers)].join("+") || null;
+
+    if (analysis) {
+        analysisError = null;
+    } else if (!geminiUsable) {
+        analysisError = "chave do Gemini não aceita pelo Google";
+    }
+
+    if (failures.length) {
+        analysisError = [analysisError, ...failures].filter(Boolean).join(" | ");
     }
 
     if (!analysis && (readable.length || declarations.text)) {
         warnings.push(`A IA não respondeu (${analysisError || "indisponível"}). Siga com a revisão manual.`);
-    } else if (analysis && aiProvider?.startsWith("local:")) {
+    } else if (analysis && providers.some(provider => provider.startsWith("local:"))) {
         warnings.push(
             "A IA em nuvem não respondeu; a identificação foi feita pelo modelo local " +
             "(qualidade menor). Confira marca e modelo."
         );
     }
 
-    const fromAnalysis = analysis ? identificationFromAnalysis(analysis) : emptyIdentification();
+    if (analysis && successes.length < readable.length) {
+        warnings.push(
+            `A IA analisou ${successes.length} de ${readable.length} foto(s); confira os dados visualmente.`
+        );
+    }
 
+    const fromAnalysis = analysis ? identificationFromAnalysis(analysis) : emptyIdentification();
     const sellerPowered = sellerOnlyIdentification(declarations);
+
+    // Uma declaração explícita do vendedor resolve o campo e não deve ser
+    // substituída nem transformada em nova pergunta de conflito.
+    const conflicts = fromAnalysis.conflicts.filter(item => !clean(sellerPowered[item.field]));
+
+    if (conflicts.length) {
+        const fields = conflicts.map(item => item.field).join(", ");
+        warnings.push(
+            `As fotos divergem sobre ${fields}. O valor não foi escolhido automaticamente; confirme na revisão.`
+        );
+    }
 
     const identification = {
         category_guess: fromAnalysis.category_guess || "",
@@ -369,7 +507,8 @@ async function identify({ images = [], imageUrl = "", sellerObservation = "", de
         capacity: fromAnalysis.capacity || sellerPowered.capacity,
         color: fromAnalysis.color || sellerPowered.color,
         product_type: fromAnalysis.product_type || sellerPowered.product_type,
-        features: mergeFeatures(fromAnalysis.features, sellerPowered.features)
+        features: mergeFeatures(fromAnalysis.features, sellerPowered.features),
+        conflicts
     };
 
     const evidence = [];
@@ -453,9 +592,25 @@ async function identify({ images = [], imageUrl = "", sellerObservation = "", de
         identification.product_type = catalogEntry.product_type;
     }
 
+    const loadedBySource = readable.reduce((acc, item) => {
+        const origin = item.origin || "local";
+        acc[origin] = (acc[origin] || 0) + 1;
+        return acc;
+    }, { local: 0, drive: 0 });
+    const analyzedBySource = analyzedOrigins.reduce((acc, origin) => {
+        const key = origin || "local";
+        acc[key] = (acc[key] || 0) + 1;
+        return acc;
+    }, { local: 0, drive: 0 });
+
     const imagesInfo = {
         supplied: totalImages,
-        analyzed: readable.length
+        loaded: readable.length,
+        delivered_to_ai: deliveredToAi,
+        analyzed: successes.length,
+        origins: readable.map(item => item.origin || "local"),
+        loaded_by_source: loadedBySource,
+        analyzed_by_source: analyzedBySource
     };
 
     for (const item of readable) {
@@ -478,7 +633,7 @@ async function identify({ images = [], imageUrl = "", sellerObservation = "", de
         },
         evidence,
         hypotheses,
-        questions: buildQuestions(identification, declarations, hypotheses),
+        questions: buildQuestions(identification, declarations, hypotheses, conflicts),
         confidence: analysis?.confidence
             ? { score: Number(analysis.confidence.score || 0), level: String(analysis.confidence.level || "LOW") }
             : { score: 0, level: "LOW" },
@@ -533,8 +688,9 @@ function emptyIdentification() {
         product_type: "",
         features: [],
         evidence: [],
-        hypotheses: [],
-        capacity_hypothesis: ""
+         hypotheses: [],
+        capacity_hypothesis: "",
+        conflicts: []
     };
 }
 
@@ -549,6 +705,13 @@ function identificationFromAnalysis(result = {}) {
     output.model = clean(result.model || identification.model);
     output.version = clean(result.version || identification.version);
     output.category_guess = clean(result.category);
+    output.conflicts = (Array.isArray(result.conflicts) ? result.conflicts : [])
+        .map(item => ({
+            field: clean(item?.field),
+            values: Array.isArray(item?.values) ? item.values.map(clean).filter(Boolean) : [],
+            reason: clean(item?.reason)
+        }))
+        .filter(item => item.field && item.values.length > 1);
 
     const facts = [
         ...(Array.isArray(result.facts) ? result.facts : []),
@@ -565,8 +728,12 @@ function identificationFromAnalysis(result = {}) {
     // mais feita automaticamente: fica para o vendedor confirmar.
     output.color = clean(identification.color);
 
+    const conflictFields = new Set(output.conflicts.map(item => item.field));
+    const explicitCapacity = clean(identification.capacity);
     const capacityMatch = `${facts.join(" ")} ${result.title || ""}`.match(/\b(\d{1,4})\s?(GB|TB|ml|mL|L)\b/);
-    if (capacityMatch) {
+    if (explicitCapacity) {
+        output.capacity = explicitCapacity;
+    } else if (capacityMatch && !conflictFields.has("capacity")) {
         output.capacity = `${capacityMatch[1]} ${capacityMatch[2].toUpperCase()}`;
     } else {
         output.capacity_hypothesis = "";
@@ -579,7 +746,9 @@ function identificationFromAnalysis(result = {}) {
             field: clean(item.field || item.attribute || "produto"),
             value: clean(item.value || item.text),
             source: clean(item.source || "Fotos e IA"),
-            strength: clean(item.strength) === "confirmed" ? "confirmed" : "inferred"
+            strength: clean(item.strength) === "confirmed" ? "confirmed" : "inferred",
+            photo: item.photo ?? result.photo_index ?? null,
+            image_origin: clean(item.image_origin || result.photo_origin || "")
         });
     }
 
@@ -646,12 +815,14 @@ function mergeFeatures(left, right) {
 }
 
 /** Perguntas objetivas que a revisão deve fazer ao vendedor. */
-function buildQuestions(identification, declarations, hypotheses) {
+function buildQuestions(identification, declarations, hypotheses, conflicts = []) {
     const questions = [];
+    const conflictFields = new Set(conflicts.map(item => item.field));
 
     if (!declarations.condition) {
         questions.push({
             field: "condition",
+            attribute_id: "ITEM_CONDITION",
             question: "O produto é novo ou usado? Não consigo determinar pelo anúncio.",
             options: [
                 { value: "new", label: "Novo" },
@@ -660,7 +831,8 @@ function buildQuestions(identification, declarations, hypotheses) {
         });
     }
 
-    if (!identification.capacity && hypotheses.some(item => item.field === "capacity")) {
+    if (!identification.capacity && !conflictFields.has("capacity") &&
+        hypotheses.some(item => item.field === "capacity")) {
         questions.push({
             field: "capacity",
             question: "Qual é a capacidade da variante?",
@@ -670,7 +842,7 @@ function buildQuestions(identification, declarations, hypotheses) {
         });
     }
 
-    if (!identification.brand) {
+    if (!identification.brand && !conflictFields.has("brand")) {
         questions.push({
             field: "brand",
             question: "Qual é a marca do produto?",
@@ -686,6 +858,30 @@ function buildQuestions(identification, declarations, hypotheses) {
                 { value: true, label: "Sim, funcionando" },
                 { value: false, label: "Não / não testado" }
             ]
+        });
+    }
+
+    const labels = {
+        brand: "marca",
+        line: "linha",
+        model: "modelo",
+        version: "versão",
+        capacity: "capacidade",
+        color: "cor",
+        product_type: "tipo de produto"
+    };
+
+    for (const conflict of conflicts) {
+        const field = clean(conflict.field);
+        if (!field || !Array.isArray(conflict.values) || conflict.values.length < 2) continue;
+        questions.push({
+            field: `confirm_attribute:${field}`,
+            attribute_id: field.toUpperCase(),
+            question: `As fotos divergem sobre ${labels[field] || field}. Qual é o valor correto?`,
+            options: conflict.values.map(value => ({ value, label: value })),
+            source: "photo_conflict",
+            confidence: "conflict",
+            note: conflict.reason || "Confirme a informação antes de publicar."
         });
     }
 

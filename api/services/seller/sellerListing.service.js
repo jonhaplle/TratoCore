@@ -44,6 +44,26 @@ function conditionFrom(input) {
     return "";
 }
 
+function conditionFromAttribute(value) {
+    if (!value) return "";
+    if (typeof value === "object") {
+        const text = conditionFrom(value.value_name);
+        if (text) return text;
+        if (String(value.value_id) === "2230284") return "new";
+        if (String(value.value_id) === "2230581") return "used";
+        return "";
+    }
+    return conditionFrom(value);
+}
+
+function explicitFieldValue(value) {
+    if (value === undefined || value === null) return "";
+    if (typeof value === "object") {
+        return clean(value.value_name || value.value_id || "");
+    }
+    return clean(value);
+}
+
 /**
  * Converte erro (string, Error ou resposta do Mercado Livre) em texto curto
  * para exibir ao vendedor.
@@ -396,6 +416,37 @@ async function buildReview({
         }
     );
 
+    // Mantém o registro de divergências visível para a revisão, sem
+    // transformar nenhum dos valores conflitantes em identificação confirmada.
+    const explicitIdentification = {
+        brand: clean(overrides.brand) || clean(identification.brand) || clean(product?.brand) || explicitFieldValue(attributeOverrides.BRAND),
+        line: clean(overrides.line) || clean(identification.line) || clean(product?.line) || explicitFieldValue(attributeOverrides.LINE),
+        model: clean(overrides.model) || clean(identification.model) || clean(product?.model) || explicitFieldValue(attributeOverrides.MODEL),
+        version: clean(overrides.version) || clean(identification.version) || clean(product?.version) || explicitFieldValue(attributeOverrides.VERSION),
+        capacity: clean(overrides.capacity) || clean(identification.capacity) || clean(product?.capacity) || explicitFieldValue(attributeOverrides.CAPACITY),
+        color: clean(overrides.color) || clean(identification.color) || clean(product?.color) || explicitFieldValue(attributeOverrides.COLOR),
+        product_type: clean(identification.product_type) || clean(product?.product_type)
+    };
+    const unresolvedConflicts = (identified.conflicts || []).filter(item =>
+        !clean(explicitIdentification[item.field])
+    );
+    const conflictFields = new Set(unresolvedConflicts.map(item => item.field));
+    const resolvedConflictFields = new Set(
+        (identified.conflicts || [])
+            .map(item => item.field)
+            .filter(field => !conflictFields.has(field))
+    );
+    const identifiedQuestions = (identified.questions || []).filter(question => {
+        if (!question) return false;
+        const rawField = String(question.attribute_id || question.field || "")
+            .replace(/^confirm_attribute:/i, "")
+            .replace(/^attribute:/i, "")
+            .toLowerCase();
+        return !resolvedConflictFields.has(rawField);
+    });
+
+    identificationMerged.conflicts = unresolvedConflicts;
+
     // ------------------------------------------------------------------
     // 2. PESQUISA TÉCNICA (catálogo curado) — hipóteses explícitas
     // ------------------------------------------------------------------
@@ -421,6 +472,7 @@ async function buildReview({
     const condition = conditionFrom(overrides.condition)
         || identified.seller.condition
         || conditionFrom(product?.condition)
+        || conditionFromAttribute(attributeOverrides.ITEM_CONDITION)
         || "";
 
     const validSalePrice = toMoney(overrides.sale_price) || toMoney(product?.sale_price);
@@ -644,11 +696,12 @@ async function buildReview({
     // ------------------------------------------------------------------
     // 7. QUESTÕES PENDENTES
     // ------------------------------------------------------------------
-    const questions = [...identified.questions];
+    const questions = [...identifiedQuestions];
 
     if (!condition) {
         questions.push({
             field: "condition",
+            attribute_id: "ITEM_CONDITION",
             question: "O produto é novo ou usado?",
             options: [{ value: "new", label: "Novo" }, { value: "used", label: "Usado" }]
         });
@@ -706,6 +759,9 @@ async function buildReview({
     if (!pictures.length) blocking.push("O produto precisa de ao menos uma foto.");
     if (requirements && !requirements.ready) {
         blocking.push(`Faltam ${requirements.pending.length} atributo(s) exigido(s) pelo Mercado Livre.`);
+    }
+    if (identificationMerged.conflicts.length) {
+        blocking.push("Confirme os campos em que as fotos divergiram antes de publicar.");
     }
     const unconfirmedHypotheses = requirements?.hypotheses || [];
     if (unconfirmedHypotheses.length) {

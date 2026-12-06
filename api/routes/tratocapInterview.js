@@ -351,8 +351,14 @@ router.get("/interview/:album", requireSyncKey, async (req, res) => {
 
         // buildReview recupera automaticamente as respostas persistidas no
         // produto e as aplica antes de montar as perguntas restantes.
+        const identificacaoSalva = produto.ml_attributes?.entrevista?.identificacao &&
+            typeof produto.ml_attributes.entrevista.identificacao === "object"
+            ? produto.ml_attributes.entrevista.identificacao
+            : {};
+
         const review = await sellerListing.buildReview({
             productId: produto.id,
+            identification: identificacaoSalva,
             skipAi: false,
             skipPrice: false,
             attributeOverrides: respostasSalvas
@@ -373,6 +379,8 @@ router.get("/interview/:album", requireSyncKey, async (req, res) => {
                 categoria: review.category?.id || null,
                 categoria_nome: review.category?.name || null
             },
+            identificacao: review.identification || null,
+            conflitos: review.identification?.conflicts || [],
             perguntas,
             respostas_salvas: respostasSalvas,
             validacao_ml: validacaoMl,
@@ -526,8 +534,13 @@ router.post("/answers", requireSyncKey, async (req, res) => {
         atualizacao.ml_attributes = {
             ...mlAttributesAnteriores,
             entrevista: {
+                ...(mlAttributesAnteriores.entrevista || {}),
                 atualizado_em: new Date().toISOString(),
                 album,
+                identificacao: review.identification || null,
+                conflitos: review.identification?.conflicts || [],
+                evidencias: review.evidence || [],
+                hipoteses: review.hypotheses || [],
                 atributos: normalizarParaJson(respostasCombinadas)
             }
         };
@@ -569,7 +582,9 @@ function normalizarParaJson(overrides) {
     for (const [id, valor] of Object.entries(overrides || {})) {
         saida[id] = {
             value_id: valor.value_id || null,
-            value_name: valor.value_name || ""
+            value_name: valor.value_name || "",
+            origin: valor.origin || "seller",
+            confidence: valor.confidence || "confirmed"
         };
         if (valor.value_struct?.number != null && valor.value_struct?.unit) {
             saida[id].value_struct = {

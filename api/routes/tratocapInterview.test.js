@@ -657,3 +657,29 @@ test("validação recebe os atributos que o review considera preenchidos", async
         { id: "MANUFACTURER", value_id: undefined, value_name: "Infinix", value_struct: undefined }
     ]);
 });
+
+test("persiste identificação, conflitos, origem e confiança da resposta", async () => {
+    const review = reviewSmartphone();
+    review.identification = {
+        brand: "",
+        conflicts: [{ field: "brand", values: ["SONY", "Samsung"], reason: "Fotos divergentes." }]
+    };
+    review.evidence = [{ field: "model", value: "PlayStation 3", source: "Fotos e IA", photo: 1 }];
+    review.hypotheses = [];
+    const { stubs, estado } = criarStubs({ produto: PRODUTO, review });
+    const router = carregar(stubs);
+
+    const r = await comChave(() => chamar(router, "POST", "/answers", {
+        body: { album: "album-conflito", respostas: [{ atributo_id: "BRAND", valor: "SONY" }] },
+        ...autorizado()
+    }));
+
+    assert.equal(r.status, 200);
+    const entrevista = estado.updates[0].dados.ml_attributes.entrevista;
+    assert.equal(entrevista.atributos.BRAND.value_name, "SONY");
+    assert.equal(entrevista.atributos.BRAND.origin, "seller");
+    assert.equal(entrevista.atributos.BRAND.confidence, "confirmed");
+    assert.deepEqual(entrevista.conflitos, review.identification.conflicts);
+    assert.equal(entrevista.identificacao.brand, "");
+    assert.deepEqual(entrevista.evidencias, review.evidence);
+});
