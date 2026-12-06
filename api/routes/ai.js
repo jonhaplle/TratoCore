@@ -128,6 +128,7 @@ async function prepareImage(imageUrl) {
                 const response = await axios.get(remoteUrl.href, {
                     responseType: "stream",
                     timeout: 30000,
+                    maxRedirects: 0,
                     maxContentLength: 20 * 1024 * 1024,
                     maxBodyLength: 20 * 1024 * 1024,
                     validateStatus: status => status >= 200 && status < 300
