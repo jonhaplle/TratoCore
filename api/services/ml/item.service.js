@@ -32,10 +32,13 @@ exports.build = async (product, pictures, publicationSpec, attributeOverrides = 
     if (isNaN(price) || price <= 0) throw new Error("Preço inválido.");
 
     const quantity = Math.max(1, Number(product.quantity || 1));
-    const condition =
-        String(product.condition || "used").toLowerCase() === "new"
-            ? "new"
-            : "used";
+    const condition = String(product.condition || "").toLowerCase();
+    if (!["new", "used"].includes(condition)) {
+        const error = new Error("Informe se o produto é novo ou usado antes de validar o anúncio.");
+        error.code = "ML_MISSING_CONDITION";
+        error.status = 422;
+        throw error;
+    }
 
     // Resolve os atributos antes de qualquer upload de imagem.
     const resolved = attributeResolver.build({

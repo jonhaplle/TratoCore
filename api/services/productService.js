@@ -2,6 +2,11 @@ const Product = require("../models/productModel");
 
 const { ValidationError, NotFoundError } = require("../errors");
 
+function normalizeCondition(value) {
+    const text = String(value ?? "").trim().toLowerCase();
+    return text === "new" || text === "used" ? text : null;
+}
+
 
 // ======================================================
 // LISTAR TODOS
@@ -33,10 +38,7 @@ async function getById(id) {
     product.sale_price = Number(product.sale_price || 0);
     product.quantity = Math.max(1, Number(product.quantity || 1));
 
-    product.condition =
-        String(product.condition || "used").toLowerCase() === "new"
-            ? "new"
-            : "used";
+    product.condition = normalizeCondition(product.condition);
 
     product.ml_listing_type =
         product.ml_listing_type || "gold_pro";
@@ -88,7 +90,7 @@ async function create(data) {
         generation: data.generation || "",
         version: data.version || "",
         color: data.color || "",
-        condition: String(data.condition || "used").toLowerCase() === "new" ? "new" : "used",
+        condition: normalizeCondition(data.condition),
         ai_confidence: Number(data.ai_confidence || 0)
 
     };
@@ -143,7 +145,9 @@ async function update(id, data) {
         generation: data.generation ?? atual.generation ?? "",
         version: data.version ?? atual.version ?? "",
         color: data.color ?? atual.color ?? "",
-        condition: data.condition ?? atual.condition ?? "used",
+        condition: data.condition !== undefined
+            ? normalizeCondition(data.condition)
+            : normalizeCondition(atual.condition),
         seller_observation: data.seller_observation ?? atual.seller_observation ?? null,
         ai_confidence: Number(
             data.ai_confidence ?? atual.ai_confidence ?? 0

@@ -13,6 +13,7 @@
 const productService = require("../productService");
 const productImageService = require("../productImageService");
 const apiService = require("../ml/api.service");
+const shippingService = require("../ml/shipping.service");
 const publicationSpecService = require("../ml/publicationSpec.service");
 const attributeRequirements = require("../ml/attributeRequirements.service");
 const priceReference = require("../ml/priceReference.service");
@@ -21,7 +22,7 @@ const identificationVendedor = require("./identificationVendedor.service");
 const listingCopy = require("./listingCopy.service");
 const attributeRequirementsVendedor = require("./attributeRequirementsVendedor.service");
 const { getCatalogEntry, getReferencePrice } = require("./productCatalog.service");
-const { publishSellerListing, normalizeOverrides } = require("./publishVendedor.service");
+const { publishSellerListing, validateSellerListing, normalizeOverrides, normalizeEmptyGtinRequirement } = require("./publishVendedor.service");
 
 const DEFAULT_MAX_TITLE = 60;
 const DEFAULT_QUANTITY = 1;
@@ -41,6 +42,26 @@ function conditionFrom(input) {
     if (text === "new" || text === "novo") return "new";
     if (text === "used" || text === "usado") return "used";
     return "";
+}
+
+function conditionFromAttribute(value) {
+    if (!value) return "";
+    if (typeof value === "object") {
+        const text = conditionFrom(value.value_name);
+        if (text) return text;
+        if (String(value.value_id) === "2230284") return "new";
+        if (String(value.value_id) === "2230581") return "used";
+        return "";
+    }
+    return conditionFrom(value);
+}
+
+function explicitFieldValue(value) {
+    if (value === undefined || value === null) return "";
+    if (typeof value === "object") {
+        return clean(value.value_name || value.value_id || "");
+    }
+    return clean(value);
 }
 
 /**
@@ -130,6 +151,100 @@ function mergeIdentification(identification = {}, overrides = {}) {
     }
 
     return merged;
+}
+
+/**
+ * A pergunta de identificação usa "brand"/"condition"; a pergunta oficial
+ * usa "attribute:BRAND"/"atributo_id". Sem uma chave comum, a mesma
+ * informação aparece duas vezes na entrevista.
+ */
+function canonicalQuestionKey(question) {
+    const raw = clean(question?.attribute_id || question?.field || "");
+    const stripped = raw.replace(/^(?:attribute:|confirm_attribute:)/i, "");
+    const aliases = {
+        brand: "BRAND",
+        model: "MODEL",
+        condition: "ITEM_CONDITION",
+        capacity: "CAPACITY",
+        color: "COLOR",
+        working: "WORKING"
+    };
+
+    return aliases[stripped.toLowerCase()] || stripped;
+}
+
+function dedupeQuestions(questions = []) {
+    const result = [];
+    const positions = new Map();
+    const score = question => (question?.attribute_id ? 2 : 0) + (Array.isArray(question?.options) && question.options.length ? 1 : 0);
+
+    for (const question of questions) {
+        const key = canonicalQuestionKey(question);
+        if (!key) {
+            result.push(question);
+            continue;
+        }
+
+        const position = positions.get(key);
+        if (position === undefined) {
+            positions.set(key, result.length);
+            result.push(question);
+        } else if (score(question) > score(result[position])) {
+            // A pergunta oficial traz opções e attribute_id; substitui a
+            // pergunta genérica mantendo a posição original.
+            result[position] = question;
+        }
+    }
+
+    return result;
+}
+
+/**
+ * A validação transforma GTIN ausente em EMPTY_GTIN_REASON quando a
+ * categoria oferece o motivo. A revisão precisa mostrar a mesma pendência;
+ * caso contrário o vendedor responde GTIN e a validação continua pedindo o
+ * motivo, ou vice-versa.
+ */
+function normalizeReviewRequirements(requirements, spec) {
+    if (!requirements || !spec) return requirements;
+
+    const pendingIds = (requirements.pending || []).map(item => item.id).filter(Boolean);
+    const normalizedIds = normalizeEmptyGtinRequirement(pendingIds, spec);
+    if (normalizedIds.length === pendingIds.length &&
+        normalizedIds.every((id, index) => id === pendingIds[index])) {
+        return requirements;
+    }
+
+    const definitions = new Map(
+        [...(spec.attributes || []), ...(spec.conditionalAttributes?.required_attributes || [])]
+            .filter(item => item?.id)
+            .map(item => [item.id, item])
+    );
+    const existing = new Map((requirements.pending || []).map(item => [item.id, item]));
+
+    const pending = normalizedIds.map(id => {
+        if (existing.has(id)) return existing.get(id);
+        const definition = definitions.get(id) || {};
+        return {
+            id,
+            name: definition.name || id,
+            value_type: definition.value_type || "string",
+            value_max_length: definition.value_max_length,
+            allowed_units: definition.allowed_units || [],
+            values: definition.values || [],
+            requirement: "required"
+        };
+    });
+
+    const required = (requirements.required || []).map(item => {
+        if (item.id === "GTIN" && normalizedIds.includes("EMPTY_GTIN_REASON")) {
+            const definition = definitions.get("EMPTY_GTIN_REASON") || {};
+            return { id: "EMPTY_GTIN_REASON", name: definition.name || "EMPTY_GTIN_REASON", status: "pending" };
+        }
+        return item;
+    });
+
+    return { ...requirements, pending, required, ready: pending.length === 0 };
 }
 
 /**
@@ -225,13 +340,22 @@ async function buildReview({
     identification = {},
     sellerObservation = "",
     overrides = {},
-    attributeOverrides = {},
+    attributeOverrides: suppliedAttributeOverrides = {},
     images = null,
     skipAi = false,
     skipPrice = false
 } = {}) {
     const context = productId ? await loadProductInputs(productId) : { product: null, pictures: [] };
     const { product } = context;
+
+    // Respostas confirmadas no TratoCap são a fonte persistente de overrides.
+    // Uma nova análise visual nunca pode apagá-las; valores enviados nesta
+    // chamada só substituem os anteriores quando o vendedor os altera.
+    const savedInterviewAttributes = product?.ml_attributes?.entrevista?.atributos;
+    const attributeOverrides = {
+        ...(savedInterviewAttributes && typeof savedInterviewAttributes === "object" ? savedInterviewAttributes : {}),
+        ...(suppliedAttributeOverrides && typeof suppliedAttributeOverrides === "object" ? suppliedAttributeOverrides : {})
+    };
 
     const pictures = Array.isArray(images) && images.length
         ? images
@@ -264,7 +388,7 @@ async function buildReview({
         });
     }
 
-    const identificationMerged = mergeIdentification(
+    const identifiedFromProductAndVision = mergeIdentification(
         {
             ...(product ? {
                 brand: product.brand,
@@ -276,6 +400,11 @@ async function buildReview({
             } : {}),
             ...identified.identification
         },
+        identification
+    );
+
+    const identificationMerged = mergeIdentification(
+        identifiedFromProductAndVision,
         {
             // Campos vazios do vendedor/produto não sobrescrevem a identificação.
             brand: clean(overrides.brand),
@@ -286,6 +415,37 @@ async function buildReview({
             version: clean(overrides.version)
         }
     );
+
+    // Mantém o registro de divergências visível para a revisão, sem
+    // transformar nenhum dos valores conflitantes em identificação confirmada.
+    const explicitIdentification = {
+        brand: clean(overrides.brand) || clean(identification.brand) || clean(product?.brand) || explicitFieldValue(attributeOverrides.BRAND),
+        line: clean(overrides.line) || clean(identification.line) || clean(product?.line) || explicitFieldValue(attributeOverrides.LINE),
+        model: clean(overrides.model) || clean(identification.model) || clean(product?.model) || explicitFieldValue(attributeOverrides.MODEL),
+        version: clean(overrides.version) || clean(identification.version) || clean(product?.version) || explicitFieldValue(attributeOverrides.VERSION),
+        capacity: clean(overrides.capacity) || clean(identification.capacity) || clean(product?.capacity) || explicitFieldValue(attributeOverrides.CAPACITY),
+        color: clean(overrides.color) || clean(identification.color) || clean(product?.color) || explicitFieldValue(attributeOverrides.COLOR),
+        product_type: clean(identification.product_type) || clean(product?.product_type)
+    };
+    const unresolvedConflicts = (identified.conflicts || []).filter(item =>
+        !clean(explicitIdentification[item.field])
+    );
+    const conflictFields = new Set(unresolvedConflicts.map(item => item.field));
+    const resolvedConflictFields = new Set(
+        (identified.conflicts || [])
+            .map(item => item.field)
+            .filter(field => !conflictFields.has(field))
+    );
+    const identifiedQuestions = (identified.questions || []).filter(question => {
+        if (!question) return false;
+        const rawField = String(question.attribute_id || question.field || "")
+            .replace(/^confirm_attribute:/i, "")
+            .replace(/^attribute:/i, "")
+            .toLowerCase();
+        return !resolvedConflictFields.has(rawField);
+    });
+
+    identificationMerged.conflicts = unresolvedConflicts;
 
     // ------------------------------------------------------------------
     // 2. PESQUISA TÉCNICA (catálogo curado) — hipóteses explícitas
@@ -312,6 +472,7 @@ async function buildReview({
     const condition = conditionFrom(overrides.condition)
         || identified.seller.condition
         || conditionFrom(product?.condition)
+        || conditionFromAttribute(attributeOverrides.ITEM_CONDITION)
         || "";
 
     const validSalePrice = toMoney(overrides.sale_price) || toMoney(product?.sale_price);
@@ -365,12 +526,12 @@ async function buildReview({
     const draftProduct = {
         title: clean(overrides.title) || clean(product?.title) || listingCopy.buildTitle({
             identification: identificationMerged,
-            condition: condition || "used"
+            condition: condition || ""
         }),
         description: descriptionFromReview,
         sale_price: validSalePrice || price.value || 0,
         quantity: Math.max(1, Number(overrides.quantity || product?.quantity || DEFAULT_QUANTITY)),
-        condition: condition || "used",
+        condition: condition || "",
         brand: identificationMerged.brand,
         model: identificationMerged.model,
         line: identificationMerged.line,
@@ -382,6 +543,7 @@ async function buildReview({
     let spec = null;
     let specError = null;
     let categoryNote = null;
+    let shipping = null;
 
     // A categoria é resolvida com um título DESCRITIVO (marca + modelo +
     // variante), nunca com o título de uso interno ("TESTE ..."), que o
@@ -389,7 +551,7 @@ async function buildReview({
     // nome do produto declarado pelo vendedor na observação.
     const descriptiveTitle = listingCopy.buildTitle({
         identification: identificationMerged,
-        condition: condition || "used",
+        condition: condition || "",
         maxLength: DEFAULT_MAX_TITLE,
         fallback: `${identificationMerged.product_type || ""} ${identificationMerged.model || ""}`.trim()
     });
@@ -418,7 +580,7 @@ async function buildReview({
 
     const requestedCategoryId = clean(overrides.ml_category_id);
 
-    if (draftProduct.sale_price > 0) {
+    {
         try {
             spec = await publicationSpecService.resolve(categoryProduct);
             // Desempate de categoria: o preditor pode cair em acessório/peça.
@@ -438,7 +600,7 @@ async function buildReview({
             if (ACCESSORY_CATEGORY.test(`${finalSpec.category?.name || ""}`)) {
                 const cleanTitle = listingCopy.buildTitle({
                     identification: identificationMerged,
-                    condition: condition || "used",
+                    condition: condition || "",
                     maxLength: Number(finalSpec.category?.settings?.max_title_length) || DEFAULT_MAX_TITLE,
                     fallback: draftProduct.title
                 });
@@ -465,6 +627,7 @@ async function buildReview({
 
             spec = finalSpec;
             categoryNote = categoryNote || chosen?._replaced_reason || chosen?._warning || null;
+            shipping = await shippingService.resolveShipping(apiService, spec.category_id);
         } catch (error) {
             specError = error.response?.data || error.message;
         }
@@ -477,8 +640,6 @@ async function buildReview({
                     ? `Mantida a categoria sugerida: ${spec.category_id} - ${spec.category?.name || ""}.`
                     : "Escolha outra categoria na lista.");
         }
-    } else {
-        specError = "Informe o preço para consultar a categoria oficial e os atributos do Mercado Livre.";
     }
 
     const maxTitleLength = Number(spec?.category?.settings?.max_title_length) || DEFAULT_MAX_TITLE;
@@ -488,7 +649,7 @@ async function buildReview({
     // ------------------------------------------------------------------
     const titleReview = listingCopy.reviewTitle(
         draftProduct.title,
-        { maxLength: maxTitleLength, identification: identificationMerged, condition: condition || "used" }
+        { maxLength: maxTitleLength, identification: identificationMerged, condition: condition || "" }
     );
 
     // A descrição comercial é montada SOMENTE com o que foi verificado:
@@ -525,18 +686,22 @@ async function buildReview({
             overrides: {
                 ...attributeOverrides,
                 ITEM_CONDITION: condition ? (condition === "new" ? "Novo" : "Usado") : attributeOverrides.ITEM_CONDITION
-            }
+            },
+            requirePackageDimensions: shipping?.mode === "me2"
         });
+
+        requirements = normalizeReviewRequirements(requirements, spec);
     }
 
     // ------------------------------------------------------------------
     // 7. QUESTÕES PENDENTES
     // ------------------------------------------------------------------
-    const questions = [...identified.questions];
+    const questions = [...identifiedQuestions];
 
     if (!condition) {
         questions.push({
             field: "condition",
+            attribute_id: "ITEM_CONDITION",
             question: "O produto é novo ou usado?",
             options: [{ value: "new", label: "Novo" }, { value: "used", label: "Usado" }]
         });
@@ -588,11 +753,15 @@ async function buildReview({
     const specErrorText = normalizeErrorMessage(specError);
 
     if (!spec) blocking.push(specErrorText || "Categoria do Mercado Livre não resolvida.");
+    if (spec && !shipping?.mode) blocking.push("Modalidade de envio do Mercado Livre não confirmada.");
     if (!condition) blocking.push("Informe se o produto é novo ou usado.");
     if (!price.value) blocking.push("Informe o preço de venda.");
     if (!pictures.length) blocking.push("O produto precisa de ao menos uma foto.");
     if (requirements && !requirements.ready) {
         blocking.push(`Faltam ${requirements.pending.length} atributo(s) exigido(s) pelo Mercado Livre.`);
+    }
+    if (identificationMerged.conflicts.length) {
+        blocking.push("Confirme os campos em que as fotos divergiram antes de publicar.");
     }
     const unconfirmedHypotheses = requirements?.hypotheses || [];
     if (unconfirmedHypotheses.length) {
@@ -668,6 +837,7 @@ async function buildReview({
             } : null
         },
         quantity: draftProduct.quantity,
+        shipping: { mode: shipping?.mode || null },
         pictures: pictures.map((picture, index) => ({
             id: picture.id || null,
             url: picture.drive_file_id
@@ -682,7 +852,7 @@ async function buildReview({
             hypotheses: requirements.hypotheses,
             ready: requirements.ready
         } : null,
-        questions,
+        questions: dedupeQuestions(questions),
         // JSON estruturado da entrevista: cada valor mantém sua origem,
         // hipótese/confirmado e estado de validação para auditoria do anúncio.
         interview: {
@@ -730,8 +900,7 @@ async function publish({
     overrides = {},
     attributeOverrides = {},
     approve = false,
-    dryRun = false,
-    skipValidation = false
+    dryRun = false
 } = {}) {
     if (!approve) {
         const error = new Error("Publicação bloqueada: a aprovação do vendedor é obrigatória.");
@@ -741,7 +910,7 @@ async function publish({
     }
 
     const { product } = await loadProductInputs(productId);
-    const condition = conditionFrom(overrides.condition) || conditionFrom(product.condition) || "used";
+    const condition = conditionFrom(overrides.condition) || conditionFrom(product.condition) || "";
 
     // O que o vendedor aprovou na revisão. Nada é gravado ainda: o cadastro só
     // é atualizado DEPOIS que a publicação der certo (ou nunca, em dry-run).
@@ -768,9 +937,21 @@ async function publish({
     const result = await publishSellerListing({
         productId,
         attributeOverrides: attributeOverrides || overrides.attributeOverrides || [],
+        productOverrides: {
+            title: clean(overrides.title) || undefined,
+            description: descriptionFromReview || undefined,
+            sale_price: toMoney(overrides.sale_price) || undefined,
+            condition: condition || undefined,
+            quantity: Number(overrides.quantity) || undefined,
+            brand: clean(identification.brand) || undefined,
+            model: clean(identification.model) || undefined,
+            line: clean(identification.line) || undefined,
+            color: clean(identification.color) || undefined,
+            gtin: clean(identification.gtin) || undefined,
+            ml_category_id: clean(overrides.ml_category_id) || undefined
+        },
         descriptionOverride: descriptionFromReview,
-        dryRun,
-        skipValidation
+        dryRun
     });
 
     // 1) Só agora, com a publicação confirmada, persistimos o que foi aprovado.
@@ -789,6 +970,7 @@ async function publish({
 
 module.exports = {
     buildReview,
+    validate: validateSellerListing,
     publish,
     mergeIdentification,
     resolvePrice,

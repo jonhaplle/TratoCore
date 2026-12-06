@@ -203,20 +203,30 @@ async function analyzeProduct(productId) {
     console.warn('Copywriter indisponÃ­vel:', err.message);
   }
 
+  // Uma reanálise visual pode complementar dados, mas não sobrescrever
+  // respostas da entrevista nem campos já confirmados pelo vendedor.
+  const analysisAttributes = result.attributes && typeof result.attributes === 'object' && !Array.isArray(result.attributes)
+    ? result.attributes
+    : {};
+  const savedAttributes = product.ml_attributes && typeof product.ml_attributes === 'object' && !Array.isArray(product.ml_attributes)
+    ? product.ml_attributes
+    : {};
+  const mergedAttributes = { ...analysisAttributes, ...savedAttributes };
+
   const updated = await ProductService.update(product.id, {
     ...product,
     title: String(listing.title || result.title || product.title || '').trim() || product.title,
     description: String(listing.description || result.description || product.description || ''),
     sale_price: Number(listing.suggested_price || result.suggested_price || product.sale_price || 0),
     product_type: result.product_type || identification.product_type || product.product_type || '',
-    brand: result.brand || identification.brand || product.brand || '',
-    line: result.line || identification.line || product.line || '',
-    model: result.model || identification.model || product.model || '',
-    generation: result.generation || identification.generation || product.generation || '',
-    version: result.version || identification.version || product.version || '',
-    color: result.color || identification.color || product.color || '',
+    brand: product.brand || result.brand || identification.brand || '',
+    line: product.line || result.line || identification.line || '',
+    model: product.model || result.model || identification.model || '',
+    generation: product.generation || result.generation || identification.generation || '',
+    version: product.version || result.version || identification.version || '',
+    color: product.color || result.color || identification.color || '',
     ai_confidence: Number(result.ai_confidence || identification.confidence || product.ai_confidence || 0),
-    ml_attributes: result.attributes || product.ml_attributes || product.attributes || null,
+    ml_attributes: Object.keys(mergedAttributes).length ? mergedAttributes : (product.attributes || null),
     status: 'ANALYZED'
   });
 

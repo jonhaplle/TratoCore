@@ -40,10 +40,10 @@ function buildConditionalPayload(product, categoryId, listingType, attributes = 
 
     const quantity = Math.max(1, Number(product.quantity || 1));
 
-    const condition =
-        String(product.condition || "used").toLowerCase() === "new"
-            ? "new"
-            : "used";
+    const condition = String(product.condition || "").toLowerCase();
+    if (!["new", "used"].includes(condition)) {
+        throw new Error("Condição do produto não informada para consulta condicional.");
+    }
 
     const payload = {
         title: clean(product.title),
@@ -196,39 +196,50 @@ exports.resolve = async (product) => {
      * ============================================================
      */
 
-    const conditionalPayload = buildConditionalPayload(
-        product,
-        category.id,
-        listingType,
-        preliminary.attributes
-    );
+    let conditionalPayload = null;
+    let conditionalAttributes = { required_attributes: [], callbacks: [] };
 
-    console.log("========== CONSULTA CONDITIONAL ML ==========");
-    console.log("Categoria:", category.id);
-    console.log("Título:", conditionalPayload.title);
-    console.log(
-        "Atributos enviados:",
-        JSON.stringify(conditionalPayload.attributes || [], null, 2)
-    );
-    console.log("=============================================");
+    try {
+        conditionalPayload = buildConditionalPayload(
+            product,
+            category.id,
+            listingType,
+            preliminary.attributes
+        );
 
-    const conditionalAttributes =
-        await apiService.getConditionalAttributes(
+        console.log("========== CONSULTA CONDITIONAL ML ==========");
+        console.log("Categoria:", category.id);
+        console.log("Título:", conditionalPayload.title);
+        console.log(
+            "Atributos enviados:",
+            JSON.stringify(conditionalPayload.attributes || [], null, 2)
+        );
+        console.log("=============================================");
+
+        conditionalAttributes = await apiService.getConditionalAttributes(
             category.id,
             conditionalPayload
         );
 
-    /*
-     * ============================================================
-     * 6. DIAGNÓSTICO DA RESPOSTA DO MERCADO LIVRE
-     * ============================================================
-     */
+        /*
+         * ============================================================
+         * 6. DIAGNÓSTICO DA RESPOSTA DO MERCADO LIVRE
+         * ============================================================
+         */
 
-    console.log("========== RESPOSTA CONDITIONAL ML ==========");
-    console.log(
-        JSON.stringify(conditionalAttributes, null, 2)
-    );
-    console.log("=============================================");
+        console.log("========== RESPOSTA CONDITIONAL ML ==========");
+        console.log(
+            JSON.stringify(conditionalAttributes, null, 2)
+        );
+        console.log("=============================================");
+    } catch (error) {
+        // Categoria e atributos básicos continuam úteis sem preço/condição.
+        // A validação final não é executada sem esses dados; o questionário
+        // ainda pode ser montado para o vendedor informá-los.
+        if (!/Preço inválido|Condição do produto não informada/i.test(String(error.message || ""))) {
+            throw error;
+        }
+    }
 
     /*
      * ============================================================

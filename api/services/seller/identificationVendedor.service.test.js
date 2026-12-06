@@ -4,6 +4,7 @@ const Module = require("node:module");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { Readable } = require("node:stream");
 
 const { comIsolamento } = require("../../routes/__testIsolation");
 
@@ -202,4 +203,290 @@ test("declaração de usado prevalece sobre 'sem uso'", async () => {
     });
 
     assert.equal(result.seller.condition, "used");
+});
+
+test("imagem existente somente no Drive é baixada e analisada", async () => {
+    let caminhoAnalisado = null;
+
+    const service = await loadWith({
+        "../geminiHealth.service": { async isAvailable() { return true; } },
+        "../local-ai.service": {
+            async analisarImagem(filePath) {
+                caminhoAnalisado = filePath;
+                assert.equal(fs.existsSync(filePath), true, "arquivo temporário deve existir durante a análise");
+                return {
+                    identification: { brand: "Infinix", model: "Smart 9" },
+                    facts: ["Foto lida do Drive"],
+                    confidence: { score: 80, level: "HIGH" }
+                };
+            }
+        },
+        "../ml/picture.service": {
+            async getDriveFileStream() {
+                throw new Error("o teste deve injetar a leitura do Drive");
+            }
+        }
+    });
+
+    const result = await service.identify({
+        images: [{
+            original_url: "https://tratocore.invalid/api/product-images/drive/drive-only-1",
+            drive_file_id: "drive-only-1",
+            file_name: "foto.jpg"
+        }],
+        dependencies: {
+            async getDriveFileStream(fileId) {
+                assert.equal(fileId, "drive-only-1");
+                return Readable.from([Buffer.from([0xff, 0xd8, 0xff, 0xd9])]);
+            }
+        }
+    });
+
+    assert.equal(result.images.supplied, 1);
+    assert.equal(result.images.analyzed, 1);
+    assert.equal(result.ai.ok, true);
+    assert.equal(result.identification.brand, "Infinix");
+    assert.ok(caminhoAnalisado);
+    assert.equal(fs.existsSync(caminhoAnalisado), false, "temporário deve ser removido após a análise");
+});
+
+test("as três fotos são enviadas à IA e os resultados são consolidados", async () => {
+    const chamadas = [];
+    const service = await loadWith({
+        "../geminiHealth.service": { async isAvailable() { return true; } },
+        "../local-ai.service": {
+            async analisarImagem(filePath) {
+                chamadas.push(filePath);
+                const indice = chamadas.length;
+                return {
+                    identification: {
+                        brand: indice === 1 ? "SONY" : "",
+                        model: indice === 2 ? "PlayStation 3" : "",
+                        version: indice === 3 ? "Slim" : ""
+                    },
+                    facts: [`foto ${indice}`],
+                    confidence: { score: 70 + indice, level: "MEDIUM" }
+                };
+            }
+        }
+    });
+
+    const result = await service.identify({
+        images: [
+            { original_url: sampleImage() },
+            { original_url: sampleImage() },
+            { original_url: sampleImage() }
+        ]
+    });
+
+    assert.equal(chamadas.length, 3, "cada foto deve chegar à IA");
+    assert.equal(result.images.supplied, 3);
+    assert.equal(result.images.loaded, 3);
+    assert.equal(result.images.analyzed, 3);
+    assert.equal(result.images.delivered_to_ai, 3);
+    assert.equal(result.ai.ok, true);
+    assert.equal(result.identification.brand, "SONY");
+    assert.equal(result.identification.model, "PlayStation 3");
+    assert.equal(result.identification.version, "Slim");
+});
+
+test("caminho local com drive_file_id não chama o Drive", async () => {
+    let driveCalls = 0;
+    const service = await loadWith({
+        "../geminiHealth.service": { async isAvailable() { return true; } },
+        "../local-ai.service": {
+            async analisarImagem() {
+                return { identification: { brand: "SONY" }, facts: [], confidence: { score: 80, level: "HIGH" } };
+            }
+        }
+    });
+
+    const result = await service.identify({
+        images: [{
+            original_url: sampleImage(),
+            drive_file_id: "drive-presente-mas-local-existe"
+        }],
+        dependencies: {
+            async getDriveFileStream() { driveCalls += 1; throw new Error("não deveria chamar o Drive"); }
+        }
+    });
+
+    assert.equal(driveCalls, 0);
+    assert.equal(result.images.supplied, 1);
+    assert.equal(result.images.loaded, 1);
+    assert.equal(result.images.analyzed, 1);
+    assert.deepEqual(result.images.loaded_by_source, { local: 1, drive: 0 });
+    assert.deepEqual(result.images.analyzed_by_source, { local: 1, drive: 0 });
+});
+
+test("Drive sem autorização não conta como imagem analisada", async () => {
+    const service = await loadWith({});
+
+    const result = await service.identify({
+        images: [{ drive_file_id: "drive-sem-auth", file_name: "foto.jpg" }],
+        dependencies: {
+            async getDriveFileStream() {
+                throw new Error("Google OAuth authorization is required.");
+            }
+        }
+    });
+
+    assert.equal(result.images.supplied, 1);
+    assert.equal(result.images.loaded, 0);
+    assert.equal(result.images.delivered_to_ai, 0);
+    assert.equal(result.images.analyzed, 0);
+    assert.equal(result.ai.ok, false);
+    assert.ok(result.warnings.some(text => /Google Drive/.test(text)));
+    assert.ok(result.warnings.some(text => /Não recebi as fotos/.test(text)));
+});
+
+test("fontes local e Drive são contabilizadas separadamente", async () => {
+    const chamadas = [];
+    const service = await loadWith({
+        "../geminiHealth.service": { async isAvailable() { return true; } },
+        "../local-ai.service": {
+            async analisarImagem() {
+                chamadas.push("ai");
+                return { identification: { brand: "SONY" }, facts: [], confidence: { score: 80, level: "HIGH" } };
+            }
+        }
+    });
+
+    const result = await service.identify({
+        images: [
+            { original_url: sampleImage() },
+            { drive_file_id: "drive-misto", file_name: "drive.jpg" }
+        ],
+        dependencies: {
+            async getDriveFileStream() {
+                return Readable.from([Buffer.from([0xff, 0xd8, 0xff, 0xd9])]);
+            }
+        }
+    });
+
+    assert.equal(chamadas.length, 2);
+    assert.equal(result.images.supplied, 2);
+    assert.equal(result.images.loaded, 2);
+    assert.equal(result.images.delivered_to_ai, 2);
+    assert.equal(result.images.analyzed, 2);
+    assert.deepEqual(result.images.loaded_by_source, { local: 1, drive: 1 });
+    assert.deepEqual(result.images.analyzed_by_source, { local: 1, drive: 1 });
+});
+
+async function identifyWithAnalyses(analyses, options = {}) {
+    let index = 0;
+    const service = await loadWith({
+        "../geminiHealth.service": { async isAvailable() { return true; } },
+        "../local-ai.service": {
+            async analisarImagem() {
+                const analysis = analyses[Math.min(index, analyses.length - 1)];
+                index += 1;
+                return analysis;
+            }
+        }
+    });
+
+    return service.identify({
+        images: analyses.map(() => ({ original_url: sampleImage() })),
+        sellerObservation: options.sellerObservation || ""
+    });
+}
+
+test("três fotos concordantes não geram conflito", async () => {
+    const result = await identifyWithAnalyses([
+        { identification: { brand: "SONY", model: "PlayStation 3", version: "Slim" }, confidence: { score: 80, level: "HIGH" } },
+        { identification: { brand: "SONY", model: "PlayStation 3", version: "Slim" }, confidence: { score: 75, level: "MEDIUM" } },
+        { identification: { brand: "SONY", model: "PlayStation 3", version: "Slim" }, confidence: { score: 85, level: "HIGH" } }
+    ]);
+
+    assert.equal(result.identification.brand, "SONY");
+    assert.equal(result.identification.model, "PlayStation 3");
+    assert.equal(result.identification.version, "Slim");
+    assert.deepEqual(result.identification.conflicts, []);
+});
+
+test("marcas conflitantes não escolhem silenciosamente a primeira", async () => {
+    const result = await identifyWithAnalyses([
+        { identification: { brand: "SONY" } },
+        { identification: { brand: "Samsung" } },
+        { identification: { brand: "SONY" } }
+    ]);
+
+    assert.equal(result.identification.brand, "");
+    assert.ok(result.identification.conflicts.some(item => item.field === "brand"));
+    assert.ok(result.questions.some(item => item.attribute_id === "BRAND" && item.source === "photo_conflict"));
+    assert.ok(result.warnings.some(item => /divergem/.test(item)));
+});
+
+test("modelos conflitantes geram pendência de confirmação", async () => {
+    const result = await identifyWithAnalyses([
+        { identification: { brand: "SONY", model: "PlayStation 3" } },
+        { identification: { brand: "SONY", model: "PlayStation 4" } },
+        { identification: { brand: "SONY", model: "PlayStation 3" } }
+    ]);
+
+    assert.equal(result.identification.model, "");
+    assert.ok(result.identification.conflicts.some(item => item.field === "model"));
+    assert.ok(result.questions.some(item => item.attribute_id === "MODEL"));
+});
+
+test("versões conflitantes geram pendência de confirmação", async () => {
+    const result = await identifyWithAnalyses([
+        { identification: { brand: "SONY", model: "PlayStation 3", version: "Slim" } },
+        { identification: { brand: "SONY", model: "PlayStation 3", version: "Super Slim" } },
+        { identification: { brand: "SONY", model: "PlayStation 3", version: "Slim" } }
+    ]);
+
+    assert.equal(result.identification.version, "");
+    assert.ok(result.identification.conflicts.some(item => item.field === "version"));
+    assert.ok(result.questions.some(item => item.attribute_id === "VERSION"));
+});
+
+test("capacidade e cor conflitantes não são escolhidas automaticamente", async () => {
+    const result = await identifyWithAnalyses([
+        { identification: { capacity: "120 GB", color: "preto" } },
+        { identification: { capacity: "320 GB", color: "branco" } }
+    ]);
+
+    assert.equal(result.identification.capacity, "");
+    assert.equal(result.identification.color, "");
+    assert.ok(result.identification.conflicts.some(item => item.field === "capacity"));
+    assert.ok(result.identification.conflicts.some(item => item.field === "color"));
+    assert.ok(result.questions.some(item => item.attribute_id === "CAPACITY"));
+    assert.ok(result.questions.some(item => item.attribute_id === "COLOR"));
+});
+
+test("informação presente em apenas uma foto é aceita sem conflito", async () => {
+    const result = await identifyWithAnalyses([
+        { identification: { brand: "SONY" } },
+        { identification: { model: "PlayStation 3" } },
+        { identification: { color: "preto" } }
+    ]);
+
+    assert.equal(result.identification.brand, "SONY");
+    assert.equal(result.identification.model, "PlayStation 3");
+    assert.equal(result.identification.color, "preto");
+    assert.deepEqual(result.identification.conflicts, []);
+});
+
+test("valores equivalentes não geram falso conflito", async () => {
+    const result = await identifyWithAnalyses([
+        { identification: { brand: "SONY", model: "PlayStation 3" } },
+        { identification: { brand: "sony", model: "playstation 3" } },
+        { identification: { brand: " SONY ", model: "PLAYSTATION 3" } }
+    ]);
+
+    assert.equal(result.identification.brand, "SONY");
+    assert.equal(result.identification.model, "PlayStation 3");
+    assert.deepEqual(result.identification.conflicts, []);
+});
+
+test("declaração explícita do vendedor é preservada em conflito visual", async () => {
+    const result = await identifyWithAnalyses([
+        { identification: { brand: "SONY" } },
+        { identification: { brand: "Samsung" } }
+    ], { sellerObservation: "marca: SONY" });
+
+    assert.equal(result.identification.brand, "SONY");
+    assert.deepEqual(result.identification.conflicts, []);
 });

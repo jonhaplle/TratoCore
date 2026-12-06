@@ -18,16 +18,24 @@ jobs:
           node-version: 24
           cache: npm
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Check seller listing interview syntax
         run: |
           node --check api/services/seller/sellerListing.service.js
           node --check api/services/seller/sellerListing.service.test.js
+          node --check api/services/seller/publishVendedor.service.test.js
+          node --check api/services/seller/publishVendedor.service.js
+          node --check api/routes/tratocapInterview.js
+          node --check api/routes/vendedor.js
+          node --check api/services/listingPreparation.service.js
+          node --check api/services/tratocapImport.service.js
           node --check public/anuncio.js
       - name: Run Mercado Livre publication tests
         run: node --test api/services/ml/*.test.js
       - name: Run seller listing interview tests
         run: |
-          node --test --test-name-pattern="revisão monta|hipóteses deixam|publicar sem aprovação|produto já publicado" api/services/seller/sellerListing.service.test.js
+          node --test api/services/seller/sellerListing.service.test.js
+          node --test api/services/seller/publishVendedor.service.test.js
           node --test api/services/seller/attributeRequirementsVendedor.service.test.js
           node --test api/services/seller/packageRequirement.test.js
+          node --test api/routes/tratocapInterview.test.js
