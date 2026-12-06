@@ -197,7 +197,7 @@ function adicionarPendenciasOficiais(perguntas, missing = []) {
             campo: `attribute:${id}`,
             atributo_id: id,
             tipo: "obrigatoria",
-            pergunta: `Informe ${item.name || id} (pendência identificada pela validação oficial do Mercado Livre).`,
+            pergunta: `Informe ${item.name || id}${item.unit ? ` (${item.unit})` : ""} (pendência identificada pela validação oficial do Mercado Livre).`,
             opcoes: (Array.isArray(item.values) ? item.values : []).map(value => ({
                 value: String(value.id),
                 label: String(value.name || value.id)

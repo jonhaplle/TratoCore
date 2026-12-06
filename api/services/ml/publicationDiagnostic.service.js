@@ -46,6 +46,14 @@ function safeStageError(stage, error) {
     };
 }
 
+function requireCondition(product) {
+    const condition = String(product?.condition || "").toLowerCase();
+    if (!["new", "used"].includes(condition)) {
+        throw new Error("Condição do produto não confirmada.");
+    }
+    return condition;
+}
+
 function buildConditionalPayload(product, listingTypeId, attributes = []) {
     const title = String(product.title || "").trim();
     const price = Number(product.sale_price);
@@ -59,7 +67,7 @@ function buildConditionalPayload(product, listingTypeId, attributes = []) {
         currency_id: "BRL",
         available_quantity: Math.max(1, Number(product.quantity || 1)),
         buying_mode: "buy_it_now",
-        condition: String(product.condition || "used").toLowerCase() === "new" ? "new" : "used",
+        condition: requireCondition(product),
         listing_type_id: listingTypeId,
         description: { plain_text: String(product.description || title).trim() },
         // Candidates only; no material, GTIN or GTIN absence reason is inferred.
@@ -86,7 +94,7 @@ function buildValidationPayload(product, categoryId, listingTypeId, attributes, 
         available_quantity: Math.max(1, Number(product.quantity || 1)),
         buying_mode: "buy_it_now",
         listing_type_id: listingTypeId,
-        condition: String(product.condition || "used").toLowerCase() === "new" ? "new" : "used",
+        condition: requireCondition(product),
         pictures,
         attributes
     };
@@ -246,7 +254,7 @@ function createPublicationDiagnostic({ productService, apiService }) {
                     price: Number(product.sale_price),
                     currency_id: "BRL",
                     available_quantity: Math.max(1, Number(product.quantity || 1)),
-                    condition: String(product.condition || "used").toLowerCase() === "new" ? "new" : "used"
+                    condition: requireCondition(product)
                 },
                 candidate_attributes: preliminary.attributes,
                 gtin_sent: false,

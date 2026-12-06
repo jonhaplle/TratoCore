@@ -3,6 +3,7 @@ const fs = require("fs");
 const ProductService = require("./productService");
 const ProductImageService = require("./productImageService");
 const localAI = require("./local-ai.service");
+const identificationVendedor = require("./seller/identificationVendedor.service");
 const { findCatalogMatch } = require("./catalog.service");
 const mlApi = require("./ml/api.service");
 const publicationSpecService = require("./ml/publicationSpec.service");
@@ -24,6 +25,15 @@ function localImagePath(image) {
     const storageRoot = path.resolve(__dirname, "../../storage") + path.sep;
     if (!full.startsWith(storageRoot) || !fs.existsSync(full)) return null;
     return full;
+}
+
+function productCondition(value) {
+    const text = String(value ?? "").trim().toLowerCase();
+    return text === "new" || text === "used" ? text : null;
+}
+
+function clean(value) {
+    return String(value ?? "").trim();
 }
 
 async function researchUsedPrice(title, sellerId) {
@@ -53,11 +63,56 @@ async function prepare(productId, sellerObservation = "") {
     const selected = (images || []).filter(image => image.selected_for_ml !== false)
         .sort((a, b) => Number(b.is_main) - Number(a.is_main) || Number(a.sort_order || 0) - Number(b.sort_order || 0));
     if (!selected.length) throw new Error("Produto sem fotos para análise.");
-    const imagePath = localImagePath(selected[0]);
-    if (!imagePath) throw new Error("A foto principal não está disponível em armazenamento local para análise automática.");
 
-    const analysis = await localAI.analisarImagem(imagePath, null, sellerObservation);
-    const identification = analysis.identification || {};
+    // A preparação usa o mesmo pipeline multifoto da revisão. Todas as fotos
+    // selecionadas são enviadas; o caminho local tem prioridade e o Drive é
+    // fallback apenas quando necessário.
+    const visual = await identificationVendedor.identify({
+        images: selected,
+        sellerObservation
+    });
+    const identification = visual.identification || {};
+    const conflicts = Array.isArray(identification.conflicts) ? identification.conflicts : [];
+    const evidenceValues = [...new Set(
+        (visual.evidence || []).map(item => clean(item.value)).filter(Boolean)
+    )];
+    const analysis = {
+        identification,
+        product_type: identification.product_type || "",
+        brand: identification.brand || "",
+        line: identification.line || "",
+        model: identification.model || "",
+        generation: identification.generation || "",
+        version: identification.version || "",
+        color: identification.color || "",
+        facts: evidenceValues,
+        evidence: visual.evidence || [],
+        hypotheses: visual.hypotheses || [],
+        cross_check: {
+            confirmed: (visual.evidence || [])
+                .filter(item => item.strength === "confirmed")
+                .map(item => `${item.field}: ${item.value}`),
+            contradictions: conflicts.map(item => ({
+                field: item.field,
+                values: item.values,
+                reason: item.reason
+            })),
+            unresolved: (visual.hypotheses || []).map(item => ({
+                field: item.field,
+                value: item.value,
+                reason: item.reason
+            }))
+        },
+        confidence: Number(visual.confidence?.score || 0),
+        catalog_input: {
+            product_type: identification.product_type || "",
+            brand: identification.brand || "",
+            line: identification.line || "",
+            model: identification.model || "",
+            generation: identification.generation || ""
+        },
+        attributes: {}
+    };
     let catalogMatch = null;
     try {
         catalogMatch = await findCatalogMatch({
@@ -82,8 +137,18 @@ async function prepare(productId, sellerObservation = "") {
 
     const title = String(draft.title || analysis.title || product.title || "").trim();
     const description = String(draft.description || analysis.description || sellerObservation || "").trim();
-    const me = await mlApi.getMe();
-    const priceResearch = await researchUsedPrice(title, me?.id);
+    const condition = productCondition(product.condition);
+    let priceResearch = {
+        price: 0,
+        comparable_count: 0,
+        basis: condition === "new" ? "new_condition" : "condition_unknown"
+    };
+
+    if (condition === "used") {
+        const me = await mlApi.getMe();
+        priceResearch = await researchUsedPrice(title, me?.id);
+    }
+
     const suggestedPrice = priceResearch.price;
 
     let category = null;
@@ -97,7 +162,7 @@ async function prepare(productId, sellerObservation = "") {
         title,
         description,
         sale_price: effectivePrice,
-        condition: "used"
+        condition: condition || ""
     };
 
     // Respostas confirmadas da entrevista têm precedência sobre a análise
@@ -109,7 +174,7 @@ async function prepare(productId, sellerObservation = "") {
         ...(analysis.attributes || {}),
         ...previousAttributes,
         _preparation: {
-            condition: "used",
+            condition,
             category_id: null,
             category_name: null,
             price_research: priceResearch,
@@ -174,6 +239,7 @@ async function prepare(productId, sellerObservation = "") {
     const readinessIssues = [];
     if (!title) readinessIssues.push("Título pendente.");
     if (!description) readinessIssues.push("Descrição pendente.");
+    if (!condition) readinessIssues.push("Informe se o produto é novo ou usado.");
     if (!(effectivePrice > 0)) readinessIssues.push("Preço válido pendente.");
     if (!publicationSpec || !category || !categoryAttributes.length) {
         readinessIssues.push("Especificação oficial de categoria e atributos do Mercado Livre não confirmada.");
@@ -194,7 +260,7 @@ async function prepare(productId, sellerObservation = "") {
         generation: product.generation || analysis.generation || "",
         version: product.version || analysis.version || "",
         color: product.color || analysis.color || "",
-        condition: "used",
+        condition,
         ai_confidence: Number(analysis.confidence || 0),
         ml_attributes: attributes,
         ml_category_id: category?.id || product.ml_category_id || null
@@ -203,11 +269,14 @@ async function prepare(productId, sellerObservation = "") {
     return {
         success: true,
         product: updated,
+        images: visual.images,
+        ai: visual.ai,
+        warnings: visual.warnings || [],
         preparation: {
             status: readinessIssues.length === 0 ? "ready_for_review" : "needs_review",
             readiness_issues: readinessIssues,
             shipping_mode: shipping?.mode || null,
-            condition: "used",
+            condition,
             category_id: category?.id || null,
             category_name: category?.name || null,
             category_attributes_loaded: categoryAttributes.length,

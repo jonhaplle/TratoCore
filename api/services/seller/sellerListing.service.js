@@ -573,8 +573,9 @@ async function buildReview({
 
     const categoryProduct = {
         ...draftProduct,
-        // Categoria escolhida na revisão tem prioridade (correção manual).
-        category_id: clean(overrides.ml_category_id) || undefined,
+        // Categoria escolhida na revisão tem prioridade; na ausência dela,
+        // preserva a categoria confirmada no cadastro.
+        category_id: clean(overrides.ml_category_id) || clean(product?.ml_category_id) || undefined,
         title: categoryTitle
     };
 
@@ -708,9 +709,14 @@ async function buildReview({
     }
 
     for (const pending of requirements?.pending || []) {
+        const units = (pending.allowed_units || [])
+            .map(unit => clean(unit?.id || unit?.name))
+            .filter(Boolean);
+        const unitHint = units.length ? ` (${[...new Set(units)].join("/")})` : "";
+
         questions.push({
             field: `attribute:${pending.id}`,
-            question: `Informe ${pending.name} (exigido pelo Mercado Livre).`,
+            question: `Informe ${pending.name}${unitHint} (exigido pelo Mercado Livre).`,
             options: (pending.values || []).map(value => ({ value: value.id, label: value.name })),
             attribute_id: pending.id
         });
@@ -886,7 +892,8 @@ async function buildReview({
         description_source: descriptionFromReview ? "revisao" : "evidencias",
         legacy_description_ignored: Boolean(legadoIgnorado),
         ai: identified.ai,
-        warnings: identified.warnings
+        warnings: identified.warnings,
+        images: identified.images
     };
 }
 

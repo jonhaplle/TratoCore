@@ -205,9 +205,32 @@ test("declaração de usado prevalece sobre 'sem uso'", async () => {
     assert.equal(result.seller.condition, "used");
 });
 
+test("falha do Gemini não conta imagem como analisada", async () => {
+    const service = await loadWith({
+        "../geminiHealth.service": { async isAvailable() { return false; } },
+        "../localVision.service": {
+            isEnabled() { return false; },
+            async analyzeImage() { throw new Error("visão local desativada no teste"); }
+        },
+        "../local-ai.service": {
+            async analisarImagem() { throw new Error("não deveria chamar Gemini"); }
+        }
+    });
+
+    const result = await service.identify({
+        images: [{ original_url: sampleImage() }]
+    });
+
+    assert.equal(result.images.supplied, 1);
+    assert.equal(result.images.loaded, 1);
+    assert.equal(result.images.delivered_to_ai, 0);
+    assert.equal(result.images.analyzed, 0);
+    assert.equal(result.ai.ok, false);
+    assert.match(result.ai.error, /Gemini/i);
+});
+
 test("imagem existente somente no Drive é baixada e analisada", async () => {
     let caminhoAnalisado = null;
-
     const service = await loadWith({
         "../geminiHealth.service": { async isAvailable() { return true; } },
         "../local-ai.service": {

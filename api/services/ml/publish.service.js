@@ -20,7 +20,7 @@ function getConditionalRequired(publicationSpec) {
 }
 
 function isUsedProduct(product) {
-    return String(product?.condition || "used").toLowerCase() !== "new";
+    return String(product?.condition || "").toLowerCase() === "used";
 }
 
 function emptyGtinReasonDefinition(publicationSpec) {

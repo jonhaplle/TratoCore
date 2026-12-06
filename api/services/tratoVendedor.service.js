@@ -35,7 +35,7 @@ function publicProduct(product) {
         description: String(product.description || "").trim().slice(0, 700),
         brand: String(product.brand || ""),
         model: String(product.model || ""),
-        condition: String(product.condition || "used"),
+        condition: String(product.condition || ""),
         price: Number(product.sale_price || 0),
         quantity: Number(product.quantity || 0),
         image_url: safeImageUrl,
