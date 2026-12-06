@@ -23,7 +23,10 @@ function normalize(value) {
 }
 
 function conditionLabel(condition) {
-    return normalize(condition) === "new" ? "Novo" : "Usado";
+    const text = normalize(condition);
+    if (text === "new") return "Novo";
+    if (text === "used") return "Usado";
+    return "";
 }
 
 /**
@@ -35,7 +38,7 @@ function conditionLabel(condition) {
  * @param {number} params.maxLength       limite oficial (padrão 60)
  * @param {string} params.fallback        termo mínimo quando não há identificação
  */
-function buildTitle({ identification = {}, condition = "used", maxLength = DEFAULT_MAX_TITLE, fallback = "" } = {}) {
+function buildTitle({ identification = {}, condition = "", maxLength = DEFAULT_MAX_TITLE, fallback = "" } = {}) {
     const limit = Math.max(10, Number(maxLength) || DEFAULT_MAX_TITLE);
 
     const ordered = [
@@ -177,7 +180,7 @@ function buildDescription({
  * Confere o que já existe e corrige apenas o que viola regra do Mercado
  * Livre: tamanho, repetição e hashtags.
  */
-function reviewTitle(title, { maxLength = DEFAULT_MAX_TITLE, identification = {}, condition = "used" } = {}) {
+function reviewTitle(title, { maxLength = DEFAULT_MAX_TITLE, identification = {}, condition = "" } = {}) {
     const original = clean(title);
     const withoutHashtags = original.replace(/#\S+/g, "").replace(/\s+/g, " ").trim();
     const issues = [];

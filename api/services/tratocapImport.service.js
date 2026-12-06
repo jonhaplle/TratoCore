@@ -1,4 +1,4 @@
-﻿const fs = require('fs');
+const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const sharp = require('sharp');
@@ -104,7 +104,7 @@ async function importAlbum(album, { force = false } = {}) {
     sale_price: 0,
     quantity: 1,
     status: 'CAPTURED',
-    condition: 'used'
+    condition: null
   });
 
   const savedImages = [];

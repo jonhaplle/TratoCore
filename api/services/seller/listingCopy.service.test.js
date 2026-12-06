@@ -12,6 +12,16 @@ test("título do exemplo: Samsung Galaxy A15 128GB Usado", () => {
     assert.equal(title, "Samsung Galaxy A15 128GB Usado");
 });
 
+test("condição desconhecida não entra no título como usada", () => {
+    const title = copy.buildTitle({
+        identification: { brand: "Sony", model: "PlayStation 3" },
+        condition: ""
+    });
+
+    assert.equal(title, "Sony PlayStation 3");
+    assert.doesNotMatch(title, /\bUsado\b|\bNovo\b/);
+});
+
 test("título respeita o limite oficial da categoria", () => {
     const title = copy.buildTitle({
         identification: {

@@ -9,13 +9,16 @@ exports.savePublication = async (productId, ml) => {
             ml_permalink=$2,
             ml_status=$3,
             published_at=NOW(),
-            last_sync_at=NOW()
+            last_sync_at=NOW(),
+            ml_attributes = COALESCE(ml_attributes, '{}'::jsonb) ||
+                jsonb_build_object('ml_publication', $5::jsonb)
         WHERE id=$4
     `,[
         ml.id,
         ml.permalink,
         ml.status,
-        productId
+        productId,
+        JSON.stringify(ml)
     ]);
 
 };

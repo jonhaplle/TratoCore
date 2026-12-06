@@ -523,9 +523,15 @@ function renderEvidencias(revisao) {
     const container = $("blocoEvidencias");
     const blocos = [];
 
-    const confianca = revisao.identification
-        ? null
-        : null;
+    const fotos = revisao.images;
+    if (fotos && Number.isFinite(Number(fotos.supplied))) {
+        blocos.push(`
+            <div class="evidencia">
+                <strong>Fotos</strong>
+                <span>Recebidas: ${escapeHtml(fotos.supplied)} · Carregadas: ${escapeHtml(fotos.loaded ?? 0)} · Entregues à IA: ${escapeHtml(fotos.delivered_to_ai ?? 0)} · Analisadas: ${escapeHtml(fotos.analyzed ?? 0)}</span>
+            </div>
+        `);
+    }
 
     // pesquisa técnica
     if (revisao.research?.matched) {
@@ -635,7 +641,8 @@ function renderPerguntas(revisao) {
                     data-pergunta="${index}"
                     data-campo="${escapeHtml(campo)}"
                     data-atributo="${escapeHtml(atributoId || "")}"
-                    data-valor="${escapeHtml(opcao.value)}">
+                    data-valor="${escapeHtml(opcao.value)}"
+                    data-nome="${escapeHtml(opcao.label)}">
                 ${escapeHtml(opcao.label)}
             </button>
         `).join("");
@@ -1114,6 +1121,7 @@ function responderPergunta(botao) {
     const campo = botao.getAttribute("data-campo");
     const atributo = botao.getAttribute("data-atributo");
     const valor = botao.getAttribute("data-valor");
+    const nome = botao.getAttribute("data-nome") || valor;
 
     const familia = botao.parentElement;
     familia.querySelectorAll("button").forEach(item => item.classList.remove("selecionado"));
@@ -1137,13 +1145,18 @@ function responderPergunta(botao) {
     }
 
     if (atributo) {
-        estado.atributos[atributo] = { value_name: valor };
+        const ehConflito = campo.startsWith("confirm_attribute:");
+        estado.atributos[atributo] = ehConflito
+            ? { value_name: nome }
+            : {
+                value_id: valor,
+                value_name: nome,
+                origin: "seller"
+            };
         atualizarAprovacao();
-        if (campo.startsWith("confirm_attribute:")) {
-            // O conflito precisa ser recalculado para sair da revisão e
-            // passar a ser um atributo confirmado pelo vendedor.
-            analisar({ apenasManual: true });
-        }
+        // Recalcula a revisão para a pergunta respondida sair da lista e o
+        // atributo confirmado entrar nos dados do anúncio.
+        analisar({ apenasManual: true });
     }
 }
 

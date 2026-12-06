@@ -778,7 +778,7 @@ async function importarAlbum(album, imported, skipped) {
                 title: album.replace(/[_-]+/g, " ").trim() || "Produto importado do TratoCap",
                 description: note,
                 quantity: 1,
-                condition: "used",
+                condition: null,
                 status: "NEW",
                 product_type: "",
                 ai_confidence: 0

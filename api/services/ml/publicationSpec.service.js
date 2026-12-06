@@ -94,22 +94,55 @@ exports.resolve = async (product) => {
      * ============================================================
      */
 
-    const predictions = await apiService.predictCategory(title);
-
+    let predictions = [];
     let prediction = null;
     let category = null;
 
-    for (const candidate of predictions) {
-        if (!candidate?.category_id) continue;
+    /*
+     * Categoria já confirmada no cadastro/revisão tem prioridade absoluta.
+     * Sem isso, o preditor por título podia trocar a categoria do produto e
+     * reutilizar os atributos errados, mesmo com o vendedor tendo escolhido
+     * uma categoria válida.
+     */
+    const requestedCategoryId = clean(product.ml_category_id || product.category_id);
 
-        const candidateCategory = await apiService.getCategory(
-            candidate.category_id
-        );
+    if (requestedCategoryId) {
+        let requestedCategory;
+        try {
+            requestedCategory = await apiService.getCategory(requestedCategoryId);
+        } catch (error) {
+            throw new Error(
+                `Não foi possível consultar a categoria confirmada ${requestedCategoryId}: ${error.message}`
+            );
+        }
 
-        if (isLeaf(candidateCategory)) {
-            prediction = candidate;
-            category = candidateCategory;
-            break;
+        if (!requestedCategory || !isLeaf(requestedCategory)) {
+            throw new Error(
+                `A categoria confirmada ${requestedCategoryId} não é uma categoria folha válida do Mercado Livre.`
+            );
+        }
+
+        category = requestedCategory;
+        prediction = {
+            category_id: requestedCategoryId,
+            requested_by_review: true
+        };
+        predictions = [prediction];
+    } else {
+        predictions = await apiService.predictCategory(title);
+
+        for (const candidate of predictions) {
+            if (!candidate?.category_id) continue;
+
+            const candidateCategory = await apiService.getCategory(
+                candidate.category_id
+            );
+
+            if (isLeaf(candidateCategory)) {
+                prediction = candidate;
+                category = candidateCategory;
+                break;
+            }
         }
     }
 
