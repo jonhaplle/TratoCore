@@ -47,17 +47,16 @@ async function getByProductId(req, res) {
             req.params.productId
         );
 
-        const withDriveUrls = images.map(image => {
+        const withStorageUrls = images.map(image => {
+            // URLs HTTPS do Cloudinary são permanentes e têm prioridade.
+            if (image.storage_provider === "cloudinary" && image.original_url) return image;
+            // Compatibilidade com registros antigos armazenados no Google Drive.
             if (!image.drive_file_id) return image;
             const driveUrl = `/api/product-images/drive/${encodeURIComponent(image.drive_file_id)}`;
-            return {
-                ...image,
-                original_url: driveUrl,
-                thumb_url: driveUrl
-            };
+            return { ...image, original_url: driveUrl, thumb_url: driveUrl };
         });
 
-        return res.status(200).json(withDriveUrls);
+        return res.status(200).json(withStorageUrls);
 
     }
 

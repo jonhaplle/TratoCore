@@ -3,6 +3,7 @@ const path = require("path");
 const fs = require("fs");
 const os = require("os");
 const crypto = require("crypto");
+const axios = require("axios");
 const { pipeline } = require("stream/promises");
 
 const router = express.Router();
@@ -105,6 +106,54 @@ async function prepareImage(imageUrl) {
                 `Não foi possível baixar a imagem do Google Drive: ${error.message}`
             );
         }
+    }
+
+    // Imagens permanentes hospedadas no Cloudinary.
+    // Somente o host oficial de entrega de imagens é aceito para evitar SSRF.
+    if (/^https:\/\//i.test(String(imageUrl || ""))) {
+        let remoteUrl;
+        try {
+            remoteUrl = new URL(String(imageUrl).trim());
+        } catch (_) {
+            throw new Error("URL da imagem inválida.");
+        }
+
+        if (remoteUrl.hostname === "res.cloudinary.com") {
+            const tempFile = path.join(
+                os.tmpdir(),
+                `tratocore-${crypto.randomUUID()}.image`
+            );
+
+            try {
+                const response = await axios.get(remoteUrl.href, {
+                    responseType: "stream",
+                    timeout: 30000,
+                    maxRedirects: 0,
+                    maxContentLength: 20 * 1024 * 1024,
+                    maxBodyLength: 20 * 1024 * 1024,
+                    validateStatus: status => status >= 200 && status < 300
+                });
+
+                const mimeType = String(response.headers["content-type"] || "").split(";")[0].trim().toLowerCase();
+                if (!mimeType.startsWith("image/")) {
+                    response.data.destroy();
+                    throw new Error("O endereço Cloudinary não retornou uma imagem.");
+                }
+
+                await pipeline(response.data, fs.createWriteStream(tempFile));
+                const stat = fs.statSync(tempFile);
+                if (!stat.size || stat.size > 20 * 1024 * 1024) {
+                    throw new Error("Imagem remota vazia ou acima do limite de 20 MB.");
+                }
+
+                return { caminhoImagem: tempFile, temporario: true };
+            } catch (error) {
+                try { fs.unlinkSync(tempFile); } catch (_) {}
+                throw new Error(`Não foi possível baixar a imagem do Cloudinary: ${error.message}`);
+            }
+        }
+
+        throw new Error("Host remoto de imagem não autorizado.");
     }
 
     // Compatibilidade com imagens armazenadas localmente

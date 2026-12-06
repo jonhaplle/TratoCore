@@ -27,11 +27,14 @@ async function create(image) {
             sha256,
             drive_sync_status,
             drive_sync_error,
-            drive_synced_at
+            drive_synced_at,
+            cloudinary_public_id,
+            cloudinary_thumb_public_id,
+            storage_provider
         )
         VALUES
         (
-            $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19
+            $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22
         )
         RETURNING *
     `;
@@ -56,7 +59,10 @@ async function create(image) {
         image.sha256 || null,
         image.drive_sync_status || (image.drive_file_id ? "synced" : "pending"),
         image.drive_sync_error || null,
-        image.drive_synced_at || null
+        image.drive_synced_at || null,
+        image.cloudinary_public_id || null,
+        image.cloudinary_thumb_public_id || null,
+        image.storage_provider || null
 
     ];
 
