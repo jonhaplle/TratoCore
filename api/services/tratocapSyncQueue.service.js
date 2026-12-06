@@ -15,7 +15,10 @@ async function ensureSchema() {
                     ADD COLUMN IF NOT EXISTS drive_sync_status VARCHAR(20) NOT NULL DEFAULT 'pending',
                     ADD COLUMN IF NOT EXISTS selected_for_ml BOOLEAN NOT NULL DEFAULT TRUE,
                     ADD COLUMN IF NOT EXISTS drive_sync_error TEXT,
-                    ADD COLUMN IF NOT EXISTS drive_synced_at TIMESTAMPTZ
+                    ADD COLUMN IF NOT EXISTS drive_synced_at TIMESTAMPTZ,
+                    ADD COLUMN IF NOT EXISTS cloudinary_public_id TEXT,
+                    ADD COLUMN IF NOT EXISTS cloudinary_thumb_public_id TEXT,
+                    ADD COLUMN IF NOT EXISTS storage_provider VARCHAR(30)
             `);
             await db.query(`
                 UPDATE product_images
