@@ -47,7 +47,10 @@ async function create(data) {
         sha256: data.sha256 || null,
         drive_sync_status: data.drive_sync_status || (data.drive_file_id ? "synced" : "pending"),
         drive_sync_error: data.drive_sync_error || null,
-        drive_synced_at: data.drive_synced_at || null
+        drive_synced_at: data.drive_synced_at || null,
+        cloudinary_public_id: data.cloudinary_public_id || null,
+        cloudinary_thumb_public_id: data.cloudinary_thumb_public_id || null,
+        storage_provider: data.storage_provider || (data.cloudinary_public_id ? "cloudinary" : null)
 
     };
 
