@@ -923,6 +923,15 @@ async function saveProduct() {
                             drive_web_view_link:
                                 uploaded.drive_web_view_link || null,
 
+                            cloudinary_public_id:
+                                uploaded.cloudinary_public_id || null,
+
+                            cloudinary_thumb_public_id:
+                                uploaded.cloudinary_thumb_public_id || null,
+
+                            storage_provider:
+                                uploaded.storage_provider || null,
+
                             mime_type:
                                 uploaded.mimeType,
 
