@@ -631,8 +631,7 @@ async function analyzePhoto() {
             body: JSON.stringify({
 
                 imageUrl:
-                    window.location.origin +
-                    uploadedPhoto.originalUrl,
+                    new URL(uploadedPhoto.originalUrl, window.location.origin).href,
 
                 observacaoVendedor:
                     observacao
