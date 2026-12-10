@@ -324,10 +324,10 @@ function normalizeLocalPath(url) {
 
     if (/^https?:\/\//i.test(text)) {
         const stripped = text.replace(/^https?:\/\/[^/]+/i, "");
-        return stripped ? path.join(__dirname, "../../", stripped.replace(/^\/+/, "")) : null;
+        return stripped ? path.join(__dirname, "../../../", stripped.replace(/^\/+/, "")) : null;
     }
 
-    return path.join(__dirname, "../../", text.replace(/^\/+/, ""));
+    return path.join(__dirname, "../../../", text.replace(/^\/+/, ""));
 }
 
 /**
