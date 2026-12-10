@@ -186,7 +186,7 @@ test("a rota do TratoCap também usa o service", () => {
 // Frontend envia a chave
 // ==================================================================
 
-test("app.js envia a chave no POST de imagem", () => {
+test("app.js envia o POST de imagem com sessão same-origin", () => {
     const js = pub("app.js");
 
     // Localiza a chamada fetch que usa API_PRODUCT_IMAGES como URL
@@ -200,7 +200,7 @@ test("app.js envia a chave no POST de imagem", () => {
     assert.match(bloco, /headers: cabecalhosComChave\(\)/);
 });
 
-test("produto.js envia a chave no PUT de seleção", () => {
+test("produto.js salva seleção usando sessão same-origin", () => {
     const js = pub("produto.js");
 
     const chamada = /fetch\(`\/api\/product-images\/product\/[^`]*\/selection`,([\s\S]{0,400})/.exec(js);
@@ -209,20 +209,17 @@ test("produto.js envia a chave no PUT de seleção", () => {
     const bloco = chamada[1];
 
     assert.match(bloco, /method: "PUT"/);
-    // A chave aparece como propriedade (com ou sem aspas).
-    assert.match(bloco, /"?Authorization"?\s*:\s*`Bearer \$\{chave\}`/);
+    assert.match(bloco, /credentials: "same-origin"/);
+    assert.match(bloco, /"Content-Type": "application\/json"/);
+    assert.doesNotMatch(bloco, /Authorization/);
 });
 
-test("produto.html tem campo de chave administrativa", () => {
-    const html = pub("produto.html");
-
-    assert.match(html, /id="adminKey"/);
-    assert.match(html, /type="password"/);
-    assert.match(html, /autocomplete="off"/);
+test("produto.html não exibe campo de chave administrativa", () => {
+    assert.doesNotMatch(pub("produto.html"), /id="adminKey"/);
 });
 
-test("produto.js avisa antes de chamar o servidor sem chave", () => {
-    assert.match(pub("produto.js"), /Informe a chave administrativa para salvar/);
+test("produto.js não exige chave digitada para salvar seleção", () => {
+    assert.doesNotMatch(pub("produto.js"), /Informe a chave administrativa/);
 });
 
 // ==================================================================
