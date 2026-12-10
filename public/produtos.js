@@ -683,13 +683,8 @@ async function publicarML(id, attributeOverrides = {}, options = {}) {
     try {
         const response = await fetch(`/api/ml/publish/${id}`, {
             method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                // Chave de autorização digitada pelo vendedor; nunca vem do servidor.
-                ...(String(window.__chavePublicacao || "").trim()
-                    ? { Authorization: "Bearer " + String(window.__chavePublicacao).trim() }
-                    : {})
-            },
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ attributeOverrides })
         });
 
