@@ -33,18 +33,6 @@
 
 <main class="pareamento-conteudo">
 
-    <!--
-        Aviso de HTTPS.
-        A chave administrativa trafega no header Authorization. Em uma
-        conexão sem TLS ela poderia ser interceptada, por isso a página
-        bloqueia o uso fora de HTTPS (localhost é exceção para testes).
-    -->
-    <div id="avisoInseguro" class="aviso-seguranca" hidden>
-        <strong>Conexão não segura.</strong>
-        Esta página envia a chave administrativa. Use <code>https://</code>
-        em produção. Em <code>localhost</code> o teste local é permitido.
-    </div>
-
     <!-- ==========================================================
          GERAR CÓDIGO
          ========================================================== -->
@@ -55,22 +43,8 @@
         <p class="descricao">
             O código vale por 10 minutos e serve para um único aparelho.
             Digite-o no aplicativo TratoCap, em <strong>Configurações</strong>.
+            Esta operação usa sua sessão de administrador do TratoCore.
         </p>
-
-        <div class="campo">
-            <label for="adminKey">Chave administrativa</label>
-
-            <input
-                type="password"
-                id="adminKey"
-                autocomplete="off"
-                spellcheck="false"
-                placeholder="Chave fornecida pelo administrador">
-
-            <small class="dica">
-                Mantida apenas em memória. Apagada da tela ao exibir o código.
-            </small>
-        </div>
 
         <div class="campo">
             <label for="apelido">Nome do aparelho (opcional)</label>
