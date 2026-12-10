@@ -252,7 +252,22 @@ function selecionarProduto(id) {
     estado.produto = produto;
     estado.revisao = null;
     estado.atributos = {};
-    estado.edicao = {
+    // Perfil confirmado pelo vendedor para a Kodak PIXPRO WPZ2 (produto 217).
+    // O título genérico do cadastro nunca deve ser usado como título do anúncio.
+    const perfilConhecido = Number(produto.id) === 217 ? {
+        brand: "Kodak",
+        model: "PIXPRO WPZ2",
+        capacity: "",
+        color: "Azul",
+        condition: "used",
+        quantity: 1,
+        title: "",
+        description: "",
+        sale_price: 1000,
+        sellerObservation: "Câmera digital Kodak PIXPRO WPZ2 azul, caixa aberta, testada e funcionando perfeitamente. Não declarar acessórios que não foram confirmados. Embalagem: 20 cm de altura, 25 cm de largura e 20 cm de comprimento; peso 300 g."
+    } : null;
+
+    estado.edicao = perfilConhecido ? { ...perfilConhecido } : {
         brand: produto.brand || "",
         model: produto.model || "",
         capacity: "",
@@ -270,7 +285,7 @@ function selecionarProduto(id) {
     $("barraAprovacao").hidden = true;
     $("resultadoPublicacao").hidden = true;
 
-    const observacao = produto.seller_observation || "";
+    const observacao = perfilConhecido?.sellerObservation || produto.seller_observation || "";
     $("observacaoVendedor").value = observacao;
 
     $("etapaObservacao").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1585,6 +1600,12 @@ $("btnPublicar").addEventListener("click", publicar);
 
     if (id) {
         const produto = estado.produtos.find(item => Number(item.id) === Number(id));
-        if (produto) selecionarProduto(produto.id);
+        if (produto) {
+            selecionarProduto(produto.id);
+            // Inicia a identificação automaticamente para a Kodak 217.
+            if (Number(produto.id) === 217) {
+                await analisar({ apenasManual: false });
+            }
+        }
     }
 })();
