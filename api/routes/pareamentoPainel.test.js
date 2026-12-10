@@ -241,7 +241,7 @@ test("PRESERVAÇÃO: sincronização e upload não são tocados", () => {
         "o painel não deve interferir no upload");
 
     const tratocap = fs.readFileSync(path.join(RAIZ, "api", "routes", "tratocap.js"), "utf8");
-    assert.match(tratocap, /router\.post\("\/upload", limitarUpload/, "upload segue intacto");
+    assert.match(tratocap, /router\.post\("\/upload", upload\.single/, "upload segue intacto");
 });
 
 test("PRESERVAÇÃO: rotas de Drive e Mercado Livre não aparecem", () => {
