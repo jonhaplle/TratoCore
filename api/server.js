@@ -121,9 +121,9 @@ app.use("/api/google-drive/oauth", createGoogleDriveOAuthRouter());
 // ======================================================
 
 app.get("/", (req, res) => {
-
-    res.sendFile(path.join(__dirname, "../public/index.html"));
-
+    // A entrada principal sempre começa pela autenticação.
+    // Após login válido, login.js encaminha o administrador ao painel.
+    res.redirect(302, "/login.html");
 });
 
 // ======================================================

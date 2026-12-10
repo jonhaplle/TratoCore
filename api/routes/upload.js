@@ -5,6 +5,7 @@ const path = require("path");
 const fs = require("fs");
 const { v4: uuidv4 } = require("uuid");
 const defaultCloudinaryStorage = require("../services/cloudinaryImageStorage.service");
+const requireAdminKey = require("../middleware/publishKeyAuth");
 
 function createUploadRouter(options = {}) {
     const router = express.Router();
@@ -37,7 +38,10 @@ function createUploadRouter(options = {}) {
         }
     });
 
-    router.post("/", upload.array("imagem", 10), async (req, res) => {
+    // O upload altera armazenamento persistente: exige sessão administrativa.
+    // A autenticação ocorre antes do Multer para não gravar arquivos temporários
+    // de requisições não autorizadas.
+    router.post("/", requireAdminKey, upload.array("imagem", 10), async (req, res) => {
         const processed = [];
         const cloudinaryCreated = [];
         try {

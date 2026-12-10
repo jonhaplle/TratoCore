@@ -493,6 +493,7 @@ async function uploadOnePhoto(file) {
 
     const response = await fetch(API_UPLOAD, {
         method: "POST",
+        credentials: "same-origin",
         body: formData
     });
 
@@ -733,40 +734,9 @@ async function analyzePhoto() {
 // SALVAR PRODUTO
 // ======================================================
 
-// ======================================================
-// CHAVE ADMINISTRATIVA (somente em memória)
-// ======================================================
-//
-// Toda escrita na API de produtos exige a chave. Ela NUNCA é gravada em
-// localStorage nem sessionStorage: vive apenas nesta variável, enquanto a
-// página estiver aberta. Recarregar a página exige digitá-la novamente.
-//
-// NÃO existe ponte entre páginas: index.html -> produtos.html é navegação
-// de documento completo e recria `window`. A página de produtos tem o seu
-// próprio campo de chave.
-let chaveAdministrativa = "";
-
-function lerChaveAdministrativa() {
-    const campo = document.getElementById("adminKey");
-    chaveAdministrativa = campo ? campo.value.trim() : "";
-    return chaveAdministrativa;
-}
-
-/** Cabeçalhos para operações de escrita. */
+// Escritas são autenticadas pela sessão HttpOnly criada no login.
 function cabecalhosComChave() {
-    const chave = lerChaveAdministrativa();
-
-    if (!chave) {
-        if (window.__sessaoAtiva) {
-            return { "Content-Type": "application/json" };
-        }
-        throw new Error("Informe a chave administrativa para salvar ou excluir produtos.");
-    }
-
-    return {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${chave}`
-    };
+    return { "Content-Type": "application/json" };
 }
 
 async function saveProduct() {

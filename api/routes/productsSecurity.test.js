@@ -189,15 +189,15 @@ test("T7c: DELETE com chave errada é rejeitado", () => {
 // ==================================================================
 // T8 — frontend envia a chave
 // ==================================================================
-test("T8: app.js envia Authorization no POST", () => {
+test("T8: app.js usa sessão no POST sem Authorization Bearer", () => {
     const fonte = fs.readFileSync(path.join(RAIZ, "public", "app.js"), "utf8");
 
     assert.match(fonte, /function cabecalhosComChave\(\)/);
-    assert.match(fonte, /Authorization": `Bearer \$\{chave\}`/);
+    assert.doesNotMatch(fonte, /Authorization": `Bearer/);
     assert.match(fonte, /headers: cabecalhosComChave\(\)/);
 });
 
-test("T8b: produtos.js envia Authorization em PUT/DELETE/improve-ai", () => {
+test("T8b: produtos.js usa cabeçalhos JSON em PUT/DELETE/improve-ai", () => {
     const fonte = fs.readFileSync(path.join(RAIZ, "public", "produtos.js"), "utf8");
 
     assert.match(fonte, /function cabecalhosEscrita\(\)/);
@@ -222,12 +222,9 @@ test("SEGURANÇA: chave não é gravada em localStorage ou sessionStorage", () =
     }
 });
 
-test("SEGURANÇA: campo da chave é password e sem autocomplete", () => {
+test("SEGURANÇA: index.html não solicita chave administrativa", () => {
     const html = fs.readFileSync(path.join(RAIZ, "public", "index.html"), "utf8");
-    const bloco = html.substring(html.indexOf('id="adminKey"') - 300, html.indexOf('id="adminKey"') + 200);
-
-    assert.match(bloco, /type="password"/);
-    assert.match(bloco, /autocomplete="off"/);
+    assert.ok(!html.includes('id="adminKey"'));
 });
 
 // ==================================================================

@@ -169,20 +169,11 @@ function renderImageManager(produto) {
         saveButton.textContent = "Salvando…";
         message.textContent = "Atualizando seleção no banco de dados…";
         try {
-            // A rota de seleção é de ESCRITA e exige a chave administrativa.
-            const campoChave = document.getElementById("adminKey");
-            const chave = campoChave ? campoChave.value.trim() : "";
-
-            if (!chave) {
-                throw new Error("Informe a chave administrativa para salvar a seleção de imagens.");
-            }
-
+            // A sessão HttpOnly autentica a escrita sem expor chaves ao navegador.
             const response = await fetch(`/api/product-images/product/${encodeURIComponent(id)}/selection`, {
                 method: "PUT",
-                headers: {
-                    "Content-Type": "application/json",
-                    "Authorization": `Bearer ${chave}`
-                },
+                credentials: "same-origin",
+                headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ selected_image_ids: selectedIds, main_image_id: Number(main.id) })
             });
             const result = await response.json().catch(() => ({}));
