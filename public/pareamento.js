@@ -3,7 +3,9 @@
  * Usa exclusivamente a sessão HttpOnly do TratoCore.
  */
 (function () {
-    "use strict";// ------------------------------------------------------------------
+    "use strict";
+
+    // ------------------------------------------------------------------
     // Elementos
     // ------------------------------------------------------------------
     const campoApelido = document.getElementById("apelido");
@@ -130,7 +132,8 @@
                 throw new Error("O servidor devolveu um código inesperado.");
             }
 
-            exibirCodigo(codigo, dados);mostrar(mensagemGerar, "sucesso", "Código gerado. Digite-o no TratoCap dentro de 10 minutos.");
+            exibirCodigo(codigo, dados);
+            mostrar(mensagemGerar, "sucesso", "Código gerado. Digite-o no TratoCap dentro de 10 minutos.");
         } catch (erro) {
             mostrar(mensagemGerar, "erro", erro.message);
         } finally {
@@ -267,7 +270,8 @@
 
         if (!confirmado) return;
 
-        esconder(mensagemLista);        botao.disabled = true;
+        esconder(mensagemLista);
+        botao.disabled = true;
         botao.textContent = "Revogando…";
 
         try {
