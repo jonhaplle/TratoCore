@@ -61,18 +61,13 @@ function dinheiro(value) {
 }
 
 async function requisicao(url, options = {}) {
-    // A chave de autorização é digitada pelo vendedor e vai apenas no header
-    // desta requisição. Ela não é servida pelo servidor, não fica em
-    // localStorage e não é exibida de volta na tela.
-    const chave = String(window.__chavePublicacao || "").trim();
-
     const response = await fetch(url, {
+        ...options,
+        credentials: "same-origin",
         headers: {
             "Content-Type": "application/json",
-            ...(chave ? { Authorization: "Bearer " + chave } : {}),
             ...(options.headers || {})
-        },
-        ...options
+        }
     });
 
     let json = null;
@@ -82,30 +77,12 @@ async function requisicao(url, options = {}) {
         json = null;
     }
 
-    // 401/503: com sessão online, volta ao login; sem sessão, mantém o
-    // fallback antigo por chave administrativa.
     if (response.status === 401 || response.status === 503) {
-        if (window.__sessaoAtiva) {
-            window.location.assign("/login.html?next=" + encodeURIComponent(window.location.pathname + window.location.search));
-            return { ok: false, status: response.status, json: json || {} };
-        }
-        pedirChavePublicacao(json?.error || "Autorização necessária para publicar.");
+        window.location.assign("/login.html?next=" + encodeURIComponent(window.location.pathname + window.location.search));
+        return { ok: false, status: response.status, json: json || {} };
     }
 
     return { ok: response.ok, status: response.status, json: json || {} };
-}
-
-/** Solicita a chave de autorização (mantida apenas em memória). */
-function pedirChavePublicacao(mensagem) {
-    const digitada = window.prompt(
-        String(mensagem || "Autorização necessária.") +
-        "\n\nInforme a chave de autorização da publicação:",
-        ""
-    );
-
-    if (digitada && digitada.trim()) {
-        window.__chavePublicacao = digitada.trim();
-    }
 }
 
 function mostrarOverlay(titulo, texto) {
