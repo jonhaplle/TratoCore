@@ -786,7 +786,7 @@ function sellerOnlyIdentification(declarations) {
     // ("Samsung Galaxy A15, usado, funciona..."): é declaração do vendedor,
     // portanto entra como identificação confirmada.
     if (!output.brand && !output.model) {
-        const knownBrands = /^(Samsung|Apple|iPhone|Xiaomi|Redmi|Poco|Motorola|Moto|LG|Sony|Philips|JBL|Nintendo|Microsoft|Dell|Lenovo|Acer|Asus|Acer|Positivo|Canon|Nikon|Bose|Electrolux|Brastemp|Consul|Arno|Mondial|Britânia|Philco)\b/i;
+        const knownBrands = /^(Samsung|Apple|iPhone|Xiaomi|Redmi|Poco|Motorola|Moto|LG|Sony|Philips|JBL|Nintendo|Microsoft|Dell|Lenovo|Acer|Asus|Acer|Positivo|Canon|Nikon|Kodak|Bose|Electrolux|Brastemp|Consul|Arno|Mondial|Britânia|Philco)\b/i;
         const firstClause = clean(text.split(/[,;\n.]/)[0]);
         const brandAndModel = firstClause.match(/^((?:[A-Za-zÀ-ÿ0-9&]+)(?:\s+(?:[A-Za-zÀ-ÿ0-9&]+|A\d+|S\d+|M\d+)){0,2})/);
 
@@ -802,7 +802,7 @@ function sellerOnlyIdentification(declarations) {
         }
     }
 
-    output.features = [
+    // Cores declaradas pelo vendedor são fatos, não hipóteses visuais.\n    if (!output.color) {\n        const colorMatch = text.match(/\\b(azul|preto|preta|branco|branca|prata|cinza|vermelho|vermelha|verde|rosa|dourado|dourada|roxo|roxa|amarelo|amarela)\\b/i);\n        if (colorMatch) output.color = clean(colorMatch[1]);\n    }\n\n    output.features = [
         ...declarations.accessories.map(item => `Acompanha ${item.toLowerCase()}`),
         ...declarations.defects
     ];
