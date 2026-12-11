@@ -802,7 +802,13 @@ function sellerOnlyIdentification(declarations) {
         }
     }
 
-    // Cores declaradas pelo vendedor são fatos, não hipóteses visuais.\n    if (!output.color) {\n        const colorMatch = text.match(/\\b(azul|preto|preta|branco|branca|prata|cinza|vermelho|vermelha|verde|rosa|dourado|dourada|roxo|roxa|amarelo|amarela)\\b/i);\n        if (colorMatch) output.color = clean(colorMatch[1]);\n    }\n\n    output.features = [
+    // Cores declaradas pelo vendedor são fatos, não hipóteses visuais.
+    if (!output.color) {
+        const colorMatch = text.match(/\b(azul|preto|preta|branco|branca|prata|cinza|vermelho|vermelha|verde|rosa|dourado|dourada|roxo|roxa|amarelo|amarela)\b/i);
+        if (colorMatch) output.color = clean(colorMatch[1]);
+    }
+
+    output.features = [
         ...declarations.accessories.map(item => `Acompanha ${item.toLowerCase()}`),
         ...declarations.defects
     ];
