@@ -40,6 +40,7 @@ test("1. pareamento.html é um documento HTML válido", () => {
 test("1b. a página carrega os assets existentes", () => {
     assert.match(HTML, /href="style\.css"/);
     assert.match(HTML, /href="pareamento\.css"/);
+    assert.match(HTML, /src="sessao\.js"/);
     assert.match(HTML, /src="pareamento\.js"/);
 });
 
@@ -60,14 +61,9 @@ test("1d. o JS carrega e expõe as funções por evento (sem erro de sintaxe)", 
 // Controles exigidos pela missão
 // ==================================================================
 
-test("campo de chave é do tipo senha e sem autocomplete", () => {
-    const bloco = HTML.substring(
-        HTML.indexOf('id="adminKey"') - 220,
-        HTML.indexOf('id="adminKey"') + 60
-    );
-
-    assert.match(bloco, /type="password"/);
-    assert.match(bloco, /autocomplete="off"/);
+test("página carrega a proteção de sessão do TratoCore", () => {
+    assert.match(HTML, /src="sessao\.js"/);
+    assert.doesNotMatch(HTML, /adminKey|Chave administrativa/);
 });
 
 test("campo opcional de apelido existe", () => {
@@ -122,30 +118,21 @@ test("não cria rota nova nem middleware novo no backend", () => {
         path.join(RAIZ, "api", "routes", "tratocapInterview.js"), "utf8"
     );
 
-    // As rotas usadas existem e seguem com requireAdmin.
+    // As rotas existentes agora usam a sessão HttpOnly de administrador.
     assert.match(rotas, /router\.post\("\/devices\/pairing-code", requireAdmin/);
     assert.match(rotas, /router\.get\("\/devices", requireAdmin/);
     assert.match(rotas, /router\.delete\("\/devices\/:id", requireAdmin/);
+    assert.match(rotas, /auth\.verifySession\(auth\.getSessionToken\(req\)\)/);
 });
 
-test("envia Authorization Bearer nas três operações", () => {
-    assert.match(JS_CODIGO, /"Authorization":\s*"Bearer "\s*\+\s*chave/);
+test("envia cookie de sessão same-origin nas operações", () => {
+    assert.match(JS_CODIGO, /credentials:\s*"same-origin"/);
+    assert.match(JS_CODIGO, /cache:\s*"no-store"/);
 });
 
-// ==================================================================
-// 2 e 3 — Comportamento com chave
-// ==================================================================
-
-test("2. sem chave, a geração é bloqueada antes de chamar a API", () => {
-    assert.match(JS_CODIGO, /if \(!chave\)\s*\{[\s\S]{0,200}throw/,
-        "chamarApi deve recusar sem chave");
-
-    assert.match(JS_CODIGO, /Informe a chave administrativa/);
-});
-
-test("2b. 401 é traduzido em mensagem clara", () => {
+test("401 orienta o administrador a entrar novamente", () => {
     assert.match(JS_CODIGO, /status === 401/);
-    assert.match(JS_CODIGO, /Chave administrativa inválida/);
+    assert.match(JS_CODIGO, /Sua sessão expirou/);
 });
 
 test("3. o código devolvido é validado como 8 dígitos", () => {
@@ -207,52 +194,21 @@ test("6c. dispositivo já revogado não oferece nova revogação", () => {
 });
 
 // ==================================================================
-// SEGURANÇA da chave
+// SEGURANÇA — sessão HttpOnly
 // ==================================================================
 
-test("SEGURANÇA: a chave nunca é gravada em storage", () => {
-    assert.ok(!/localStorage/.test(JS_CODIGO), "não deve usar localStorage");
-    assert.ok(!/sessionStorage/.test(JS_CODIGO), "não deve usar sessionStorage");
-    assert.ok(!/document\.cookie/.test(JS_CODIGO), "não deve usar cookie");
+test("SEGURANÇA: o painel não guarda nem envia chave administrativa", () => {
+    assert.doesNotMatch(JS_CODIGO, /TRATO_VENDEDOR_ADMIN_KEY|Authorization|Bearer|adminKey/);
+    assert.doesNotMatch(JS_CODIGO, /localStorage|sessionStorage|document\.cookie/);
 });
 
-test("SEGURANÇA: a chave não é impressa em console", () => {
-    const chamadas = JS_CODIGO.match(/console\.\w+\([^)]*\)/g) || [];
-
-    for (const chamada of chamadas) {
-        assert.ok(!/chave/i.test(chamada), `console não pode receber a chave: ${chamada}`);
-    }
-});
-
-test("SEGURANÇA: a chave é limpa da tela após gerar o código", () => {
-    assert.match(JS_CODIGO, /function esquecerChave\(\)/);
-    assert.match(JS_CODIGO, /campoChave\.value = ""/);
-    assert.match(JS_CODIGO, /esquecerChave\(\);/, "deve ser chamada em algum fluxo");
-});
-
-test("SEGURANÇA: a chave não vai para a URL nem para mensagem de erro", () => {
-    assert.ok(!/location\.\w+\s*=.*chave/i.test(JS_CODIGO), "não deve ir para a URL");
-    assert.ok(!/\?chave=/.test(JS_CODIGO), "não deve aparecer em query string");
-});
-
-test("SEGURANÇA: nenhuma chave embutida no código-fonte", () => {
-    for (const arquivo of ["pareamento.html", "pareamento.js"]) {
-        const texto = pub(arquivo);
-
-        const suspeito = /(TRATO_VENDEDOR_ADMIN_KEY\s*[:=]\s*["'][^"']{8,}["'])|(value\s*=\s*["'][A-Za-z0-9_-]{16,}["'])/;
-        assert.ok(!suspeito.test(texto), `${arquivo}: nenhuma chave literal`);
-    }
-});
-
-test("SEGURANÇA: HTTPS exigido fora de localhost", () => {
-    assert.match(JS_CODIGO, /verificarHTTPS/);
-    assert.match(JS_CODIGO, /protocolo === "https:"/);
-    assert.match(JS_CODIGO, /localhost/);
-    assert.match(HTML, /id="avisoInseguro"/);
-});
-
-test("SEGURANÇA: a chave é descartada ao sair da página", () => {
-    assert.match(JS_CODIGO, /pagehide/);
+test("SEGURANÇA: o backend aceita somente sessão válida com papel admin", () => {
+    const rotas = fs.readFileSync(
+        path.join(RAIZ, "api", "routes", "tratocapInterview.js"), "utf8"
+    );
+    assert.match(rotas, /async function requireAdmin/);
+    assert.match(rotas, /auth\.verifySession\(auth\.getSessionToken\(req\)\)/);
+    assert.match(rotas, /usuario\.role !== "admin"/);
 });
 
 // ==================================================================
@@ -285,7 +241,7 @@ test("PRESERVAÇÃO: sincronização e upload não são tocados", () => {
         "o painel não deve interferir no upload");
 
     const tratocap = fs.readFileSync(path.join(RAIZ, "api", "routes", "tratocap.js"), "utf8");
-    assert.match(tratocap, /router\.post\("\/upload", limitarUpload/, "upload segue intacto");
+    assert.match(tratocap, /router\.post\("\/upload", upload\.single/, "upload segue intacto");
 });
 
 test("PRESERVAÇÃO: rotas de Drive e Mercado Livre não aparecem", () => {

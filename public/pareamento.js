@@ -1,29 +1,13 @@
 /**
  * Painel de pareamento do TratoCap.
- *
- * SEGURANÇA DA CHAVE
- * ------------------
- * A chave administrativa vive SOMENTE na variável `chaveAdministrativa`,
- * em memória, enquanto a página está aberta.
- *
- *  - nunca vai para localStorage, sessionStorage ou cookie;
- *  - nunca é escrita em console ou mensagem de erro;
- *  - é apagada do campo e da memória assim que o código é exibido;
- *  - não existe no código-fonte nem é servida pelo backend.
- *
- * A autenticação continua sendo feita exclusivamente por `requireAdmin`
- * no servidor, com `TRATO_VENDEDOR_ADMIN_KEY`.
+ * Usa exclusivamente a sessão HttpOnly do TratoCore.
  */
 (function () {
     "use strict";
 
-    // Chave em memória. Nunca persistida.
-    let chaveAdministrativa = "";
-
     // ------------------------------------------------------------------
     // Elementos
     // ------------------------------------------------------------------
-    const campoChave = document.getElementById("adminKey");
     const campoApelido = document.getElementById("apelido");
     const btnGerar = document.getElementById("btnGerar");
     const resultadoCodigo = document.getElementById("resultadoCodigo");
@@ -33,7 +17,6 @@
     const tabela = document.getElementById("tabelaDispositivos");
     const corpoTabela = tabela ? tabela.querySelector("tbody") : null;
     const listaVazia = document.getElementById("listaVazia");
-    const avisoInseguro = document.getElementById("avisoInseguro");
 
     // ------------------------------------------------------------------
     // Utilidades
@@ -55,24 +38,6 @@
         alvo.textContent = "";
     }
 
-    /** Lê a chave digitada para a memória da página. */
-    function capturarChave() {
-        const digitada = campoChave ? campoChave.value.trim() : "";
-
-        if (digitada) chaveAdministrativa = digitada;
-
-        return chaveAdministrativa;
-    }
-
-    /** Apaga a chave da tela e da memória. */
-    function esquecerChave() {
-        chaveAdministrativa = "";
-
-        if (campoChave) {
-            campoChave.value = "";
-        }
-    }
-
     /** Data legível, sem depender do formato do navegador. */
     function formatarData(valor) {
         if (!valor) return "—";
@@ -90,22 +55,13 @@
         });
     }
 
-    /** Requisição autenticada à API administrativa. */
+    /** Requisição autenticada pelo cookie HttpOnly da sessão. */
     async function chamarApi(metodo, caminho, corpo) {
-        const chave = chaveAdministrativa;
-
-        if (!chave && !window.__sessaoAtiva) {
-            const erro = new Error("Informe a chave administrativa.");
-            erro.semChave = true;
-            throw erro;
-        }
-
         const opcoes = {
             method: metodo,
-            headers: {
-                "Content-Type": "application/json",
-                ...(chave ? { "Authorization": "Bearer " + chave } : {})
-            }
+            credentials: "same-origin",
+            cache: "no-store",
+            headers: { "Content-Type": "application/json" }
         };
 
         if (corpo !== undefined) {
@@ -133,7 +89,7 @@
     /** Traduz o status HTTP em mensagem útil (sem expor a chave). */
     function mensagemDoErro(status, dados) {
         if (status === 401) {
-            return "Chave administrativa inválida. Confira e tente novamente.";
+            return "Sua sessão expirou. Entre novamente no TratoCore.";
         }
 
         if (status === 404) {
@@ -141,7 +97,7 @@
         }
 
         if (status === 503) {
-            return "O servidor não tem a chave administrativa configurada (TRATO_VENDEDOR_ADMIN_KEY).";
+            return "A autenticação do TratoCore está indisponível. Tente novamente.";
         }
 
         if (status === 429) {
@@ -149,21 +105,6 @@
         }
 
         return (dados && (dados.error || dados.erro)) || ("Falha na operação (HTTP " + status + ").");
-    }
-
-    /** Verifica se a página está em contexto seguro. */
-    function verificarHTTPS() {
-        const protocolo = location.protocol;
-        const host = location.hostname;
-
-        const local = host === "localhost" || host === "127.0.0.1" || host === "::1";
-        const seguro = protocolo === "https:";
-
-        if (avisoInseguro) {
-            avisoInseguro.hidden = seguro || local;
-        }
-
-        return seguro || local;
     }
 
     // ------------------------------------------------------------------
@@ -174,18 +115,6 @@
         esconder(mensagemGerar);
         resultadoCodigo.hidden = true;
         resultadoCodigo.innerHTML = "";
-
-        if (!capturarChave()) {
-            mostrar(mensagemGerar, "erro", "Informe a chave administrativa para gerar o código.");
-            if (campoChave) campoChave.focus();
-            return;
-        }
-
-        if (!chaveAdministrativa) {
-            mostrar(mensagemGerar, "erro", "Informe a chave administrativa para gerar o código.");
-            if (campoChave) campoChave.focus();
-            return;
-        }
 
         btnGerar.disabled = true;
         btnGerar.textContent = "GERANDO…";
@@ -204,10 +133,6 @@
             }
 
             exibirCodigo(codigo, dados);
-
-            // A chave sai da tela assim que o código é exibido.
-            esquecerChave();
-
             mostrar(mensagemGerar, "sucesso", "Código gerado. Digite-o no TratoCap dentro de 10 minutos.");
         } catch (erro) {
             mostrar(mensagemGerar, "erro", erro.message);
@@ -244,12 +169,6 @@
 
     async function listarDispositivos() {
         esconder(mensagemLista);
-
-        if (!capturarChave()) {
-            mostrar(mensagemLista, "erro", "Informe a chave administrativa para listar os aparelhos.");
-            if (campoChave) campoChave.focus();
-            return;
-        }
 
         btnListar.disabled = true;
         btnListar.textContent = "CARREGANDO…";
@@ -352,14 +271,6 @@
         if (!confirmado) return;
 
         esconder(mensagemLista);
-
-        // A chave pode já ter sido esquecida após gerar um código.
-        if (!capturarChave()) {
-            mostrar(mensagemLista, "erro", "Informe a chave administrativa para revogar o aparelho.");
-            if (campoChave) campoChave.focus();
-            return;
-        }
-
         botao.disabled = true;
         botao.textContent = "Revogando…";
 
@@ -384,8 +295,8 @@
     btnGerar.addEventListener("click", gerarCodigo);
     btnListar.addEventListener("click", listarDispositivos);
 
-    // Enter no campo da chave ou no apelido dispara a geração.
-    [campoChave, campoApelido].forEach(function (campo) {
+    // Enter no apelido dispara a geração.
+    [campoApelido].forEach(function (campo) {
         if (!campo) return;
 
         campo.addEventListener("keydown", function (evento) {
@@ -395,12 +306,4 @@
             }
         });
     });
-
-    // Sair da página descarta a chave da memória.
-    window.addEventListener("pagehide", esquecerChave);
-
-    if (!verificarHTTPS()) {
-        mostrar(mensagemGerar, "erro",
-            "Esta página precisa de HTTPS para enviar a chave administrativa com segurança.");
-    }
 })();
