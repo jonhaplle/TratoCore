@@ -292,7 +292,7 @@ function selecionarProduto(id) {
     $("barraAprovacao").hidden = true;
     $("resultadoPublicacao").hidden = true;
 
-    const observacao = perfilConhecido?.sellerObservation || produto.seller_observation || "";
+    const observacao = produto.seller_observation || perfilConhecido?.sellerObservation || "";
     $("observacaoVendedor").value = observacao;
 
     $("etapaObservacao").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1129,7 +1129,7 @@ function registrarEdicaoDeAtributo(elemento) {
             },
             value_name: valor,
             origin: "seller"
-        }
+        };
     } else {
         estado.atributos[id] = { value_name: valor };
     }
