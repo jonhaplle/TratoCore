@@ -36,7 +36,8 @@ const estado = {
     },
     // atributos confirmados pelo vendedor: id -> { value_id?, value_name?, value_struct? }
     atributos: {},
-    loading: false
+    loading: false,
+    mlCriadoSemVinculo: false
 };
 
 // ======================================================
@@ -248,7 +249,12 @@ function renderProdutos() {
 function selecionarProduto(id) {
     const produto = estado.produtos.find(item => Number(item.id) === Number(id));
     if (!produto) return;
+    if (estado.mlCriadoSemVinculo && Number(estado.produto?.id) === Number(id)) {
+        aviso("O Mercado Livre já criou este anúncio. Confira o resultado abaixo e não publique novamente.");
+        return;
+    }
 
+    estado.mlCriadoSemVinculo = false;
     estado.produto = produto;
     estado.revisao = null;
     estado.atributos = {};
@@ -264,7 +270,7 @@ function selecionarProduto(id) {
         title: "",
         description: "",
         sale_price: 1000,
-        sellerObservation: "Câmera digital Kodak PIXPRO WPZ2 azul, caixa aberta, testada e funcionando perfeitamente. Não declarar acessórios que não foram confirmados. Embalagem: 20 cm de altura, 25 cm de largura e 20 cm de comprimento; peso 300 g."
+        sellerObservation: "Câmera digital Kodak PIXPRO WPZ2 azul, caixa aberta, testada e funcionando perfeitamente. Não declarar acessórios que não foram confirmados. Embalagem: 7.9 cm de altura, 12.7 cm de largura e 14.2 cm de comprimento; peso 300 g."
     } : null;
 
     estado.edicao = perfilConhecido ? { ...perfilConhecido } : {
@@ -1003,7 +1009,7 @@ function atualizarAprovacao() {
 
     const pronto = bloqueios.length === 0 && $("checkAprovacao").checked;
 
-    $("btnPublicar").disabled = !pronto || estado.loading || estado.publicando;
+    $("btnPublicar").disabled = !pronto || estado.loading || estado.publicando || estado.mlCriadoSemVinculo;
 
     const boxBloqueios = $("bloqueios");
     if (bloqueios.length) {
@@ -1186,6 +1192,7 @@ function textoDoErro(json = {}) {
 
         if (Array.isArray(erro.cause)) {
             const causas = erro.cause
+                .filter(causa => String(causa?.type || "").toLowerCase() !== "warning")
                 .map(causa => causa?.message || causa?.code)
                 .filter(Boolean)
                 .slice(0, 4);
@@ -1326,7 +1333,7 @@ async function recalcularPreco() {
 // ======================================================
 
 async function publicar() {
-    if (!estado.revisao || estado.publicando) return;
+    if (!estado.revisao || estado.publicando || estado.mlCriadoSemVinculo) return;
 
     const edicao = lerEdicaoDosCampos();
 
@@ -1355,6 +1362,7 @@ async function publicar() {
     if (!confirmado) return;
 
     estado.publicando = true;
+    $("resultadoPublicacao").hidden = true;
     $("btnPublicar").disabled = true;
     $("btnPublicar").textContent = "Publicando...";
 
@@ -1394,10 +1402,14 @@ async function publicar() {
             }
 
             if (json.persisted === false && json.ml?.id) {
+                estado.mlCriadoSemVinculo = true;
                 mostrarResultado(json.ml);
+                $("resultadoEtapa").textContent = "Atenção";
+                $("resultadoTitulo").textContent = "Anúncio criado no Mercado Livre";
+                $("resultadoStatus").textContent = "Vínculo local pendente";
+                $("barraAprovacao").hidden = true;
                 throw new Error(
-                    `O anúncio foi criado (${json.ml.id}), mas não foi registrado no banco. ` +
-                    "Não publique novamente."
+                    `O anúncio ${json.ml.id} foi criado, mas o TratoCore não registrou o vínculo. Não publique novamente; abra o anúncio pelo botão acima.`
                 );
             }
 
@@ -1409,7 +1421,14 @@ async function publicar() {
         mostrarResultado(json.ml || json);
         $("barraAprovacao").hidden = true;
     } catch (error) {
-        aviso(error.message || "Erro ao publicar no Mercado Livre.");
+        const mensagem = error.message || "Erro ao publicar no Mercado Livre.";
+        if (estado.mlCriadoSemVinculo) {
+            $("resultadoDescricao").textContent = mensagem;
+            $("resultadoDescricao").style.color = "#b45309";
+            $("resultadoDescricao").style.fontWeight = "600";
+        } else {
+            mostrarFalhaPublicacao(mensagem);
+        }
     } finally {
         estado.publicando = false;
         $("btnPublicar").textContent = "Publicar no Mercado Livre";
@@ -1417,9 +1436,30 @@ async function publicar() {
     }
 }
 
+function mostrarFalhaPublicacao(mensagem) {
+    const container = $("resultadoPublicacao");
+    container.hidden = false;
+    $("resultadoEtapa").textContent = "Não concluído";
+    $("resultadoTitulo").textContent = "A publicação não foi concluída";
+    $("resultadoId").textContent = "—";
+    $("resultadoStatus").textContent = "Nenhum anúncio confirmado";
+
+    const link = $("resultadoLink");
+    link.style.display = "none";
+    link.removeAttribute("href");
+
+    const descricao = $("resultadoDescricao");
+    descricao.textContent = mensagem;
+    descricao.style.color = "#991b1b";
+    descricao.style.fontWeight = "600";
+    container.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
 function mostrarResultado(ml) {
     const container = $("resultadoPublicacao");
     container.hidden = false;
+    $("resultadoEtapa").textContent = "Concluído";
+    $("resultadoTitulo").textContent = "Anúncio publicado";
 
     $("resultadoId").textContent = ml.id || "—";
     $("resultadoStatus").textContent = ml.status || "—";
@@ -1436,6 +1476,8 @@ function mostrarResultado(ml) {
     $("resultadoDescricao").textContent = ml.description_error
         ? "A descrição não pôde ser gravada. Edite a descrição no painel do Mercado Livre."
         : "";
+    $("resultadoDescricao").style.color = ml.description_error ? "#b45309" : "";
+    $("resultadoDescricao").style.fontWeight = ml.description_error ? "600" : "";
 
     container.scrollIntoView({ behavior: "smooth", block: "start" });
 }
