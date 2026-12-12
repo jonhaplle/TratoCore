@@ -3,6 +3,7 @@ const crypto = require("crypto");
 const service = require("../services/tratoVendedor.service");
 const chatService = require("../services/tratoVendedorChat.service");
 const sellerListing = require("../services/seller/sellerListing.service");
+const ProductService = require("../services/productService");
 
 const router = express.Router();
 const handoffAttempts = new Map();
@@ -473,6 +474,49 @@ router.post("/anuncio/revisao", requireAdminKey, async (req, res) => {
     } catch (error) {
         console.error("[Trato Vendedor] Erro na revisão do anúncio:", error.response?.data || error.message);
         return sendListingError(res, error, 502);
+    }
+});
+
+// Salva o rascunho da revisão no cadastro do produto, sem publicar.
+router.post("/anuncio/rascunho", requireAdminKey, async (req, res) => {
+    try {
+        const body = req.body || {};
+        const product = await ProductService.getById(body.productId);
+        if (!product) return res.status(404).json({ success: false, message: "Produto não encontrado." });
+
+        const overrides = body.overrides && typeof body.overrides === "object" ? body.overrides : {};
+        const previous = product.ml_attributes && typeof product.ml_attributes === "object" ? product.ml_attributes : {};
+        const interview = previous.entrevista && typeof previous.entrevista === "object" ? previous.entrevista : {};
+        const savedAttributes = interview.atributos && typeof interview.atributos === "object" ? interview.atributos : {};
+        let supplied = body.attributeOverrides && typeof body.attributeOverrides === "object" ? body.attributeOverrides : {};
+        if (Array.isArray(supplied)) supplied = Object.fromEntries(supplied.filter(item => item?.id).map(item => [item.id, item]));
+
+        const updated = await ProductService.update(body.productId, {
+            ...product,
+            title: String(overrides.title ?? product.title ?? ""),
+            description: String(overrides.description ?? product.description ?? ""),
+            sale_price: Number(overrides.sale_price ?? product.sale_price ?? 0),
+            condition: overrides.condition || product.condition || null,
+            quantity: Math.max(1, Number(overrides.quantity || product.quantity || 1)),
+            brand: String(overrides.brand ?? product.brand ?? ""),
+            model: String(overrides.model ?? product.model ?? ""),
+            line: String(overrides.line ?? product.line ?? ""),
+            color: String(overrides.color ?? product.color ?? ""),
+            ml_category_id: overrides.ml_category_id || product.ml_category_id || null,
+            seller_observation: String(body.sellerObservation ?? product.seller_observation ?? ""),
+            ml_attributes: {
+                ...previous,
+                entrevista: {
+                    ...interview,
+                    categoria: overrides.ml_category_id || product.ml_category_id || null,
+                    atributos: { ...savedAttributes, ...supplied }
+                }
+            }
+        });
+        return res.json({ success: true, message: "Rascunho salvo no produto.", data: updated });
+    } catch (error) {
+        console.error("[Trato Vendedor] Erro ao salvar rascunho:", error.message);
+        return res.status(500).json({ success: false, message: "Não foi possível salvar o rascunho." });
     }
 });
 
