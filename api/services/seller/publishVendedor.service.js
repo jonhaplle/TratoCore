@@ -30,9 +30,14 @@ function clean(value) {
 
 function isPictureOnlyValidationError(error) {
     const causes = attributeRequirements.extractValidationCauses(error);
+    // Shipping notices such as lost_me1_by_user are warnings; they must not
+    // turn the expected picture-only preflight response into a hard failure.
+    const blockingCauses = causes.filter(cause =>
+        String(cause?.type || "").toLowerCase() !== "warning"
+    );
     return Number(error?.response?.status) === 400 &&
-        causes.length > 0 &&
-        causes.every(cause => String(cause?.code || "").toLowerCase().includes("picture"));
+        blockingCauses.length > 0 &&
+        blockingCauses.every(cause => String(cause?.code || "").toLowerCase().includes("picture"));
 }
 
 function isOnlyWarnings(error) {
