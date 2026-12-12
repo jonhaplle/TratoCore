@@ -16,6 +16,7 @@
 const API_PRODUTOS = "/api/products";
 const API_REVISAO = "/api/vendedor/anuncio/revisao";
 const API_PUBLICAR = "/api/vendedor/anuncio/publicar";
+const API_RASCUNHO = "/api/vendedor/anuncio/rascunho";
 const API_STATUS = "/api/vendedor/anuncio/status";
 
 const estado = {
@@ -291,7 +292,7 @@ function selecionarProduto(id) {
     $("barraAprovacao").hidden = true;
     $("resultadoPublicacao").hidden = true;
 
-    const observacao = perfilConhecido?.sellerObservation || produto.seller_observation || "";
+    const observacao = produto.seller_observation || perfilConhecido?.sellerObservation || "";
     $("observacaoVendedor").value = observacao;
 
     $("etapaObservacao").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -980,6 +981,7 @@ function renderPreco(revisao) {
 
 function atualizarAprovacao() {
     const revisao = estado.revisao;
+    $("btnSalvarRascunho").disabled = !estado.produto || !revisao || Boolean(estado.salvandoRascunho);
     if (!revisao) return;
 
     const edicao = lerEdicaoDosCampos();
@@ -1114,16 +1116,20 @@ function registrarEdicaoDeAtributo(elemento) {
             value_name: opcao?.dataset?.nome || opcao?.textContent?.trim() || valor
         };
     } else if (tipo === "number_unit") {
-        const match = valor.match(/(\d+(?:[.,]\d+)?)\s*([A-Za-z]{1,4})?/);
-        estado.atributos[id] = match
-            ? {
-                value_struct: {
-                    number: Number(match[1].replace(",", ".")),
-                    unit: (match[2] || "").toUpperCase()
-                },
-                value_name: valor
-            }
-            : { value_name: valor };
+        const match = valor.match(/^(\d+(?:[.,]\d+)?)\s*([A-Za-z]{1,4})$/);
+        if (!match) {
+            delete estado.atributos[id];
+            atualizarAprovacao();
+            return;
+        }
+        estado.atributos[id] = {
+            value_struct: {
+                number: Number(match[1].replace(",", ".")),
+                unit: match[2].toLowerCase()
+            },
+            value_name: valor,
+            origin: "seller"
+        };
     } else {
         estado.atributos[id] = { value_name: valor };
     }
@@ -1331,6 +1337,36 @@ async function recalcularPreco() {
 // ======================================================
 // PUBLICAÇÃO
 // ======================================================
+
+async function salvarRascunho() {
+    if (!estado.produto || !estado.revisao || estado.salvandoRascunho) return;
+    const edicao = lerEdicaoDosCampos();
+    estado.salvandoRascunho = true;
+    const botao = $("btnSalvarRascunho");
+    botao.disabled = true;
+    botao.textContent = "Salvando...";
+    try {
+        const { ok, json } = await requisicao(API_RASCUNHO, {
+            method: "POST",
+            body: JSON.stringify({
+                productId: estado.produto.id,
+                sellerObservation: $("observacaoVendedor").value.trim(),
+                overrides: { ...edicao, ml_category_id: estado.categoriaEscolhida || estado.revisao.category?.id || "" },
+                attributeOverrides: estado.atributos
+            })
+        });
+        if (!ok || !json.success) throw new Error(json.message || json.error || "Não foi possível salvar o rascunho.");
+        estado.produto = { ...estado.produto, ...(json.data || {}) };
+        await carregarProdutos();
+        aviso("Rascunho e atributos salvos no produto. Eles continuarão disponíveis após atualizar a página.", $("barraAprovacao"), "info");
+    } catch (error) {
+        aviso(error.message || "Não foi possível salvar o rascunho.", $("barraAprovacao"));
+    } finally {
+        estado.salvandoRascunho = false;
+        botao.textContent = "Salvar no produto";
+        atualizarAprovacao();
+    }
+}
 
 async function publicar() {
     if (!estado.revisao || estado.publicando || estado.mlCriadoSemVinculo) return;
@@ -1591,6 +1627,27 @@ document.addEventListener("input", event => {
     if (alvo.id === "campoCapacidade") estado.edicao.capacity = alvo.value.trim();
     if (alvo.id === "campoCor") estado.edicao.color = alvo.value.trim();
     if (alvo.id === "campoQuantidade") estado.edicao.quantity = Math.max(1, Number(alvo.value || 1));
+
+    // Mantém os atributos em estado durante a digitação, inclusive quando
+    // o navegador não dispara "change" para campos preenchidos.
+    if (alvo.matches("[data-attr-id]")) registrarEdicaoDeAtributo(alvo);
+
+    if (alvo.matches("[data-atributo][data-campo]")) {
+        const id = alvo.getAttribute("data-atributo");
+        const valor = String(alvo.value || "").trim();
+        const match = valor.match(/^(\d+(?:[.,]\d+)?)\s*([a-z]{1,4})$/i);
+        if (/^SELLER_PACKAGE_/.test(id || "")) {
+            if (match) {
+                estado.atributos[id] = {
+                    value_name: valor,
+                    value_struct: { number: Number(match[1].replace(",", ".")), unit: match[2].toLowerCase() },
+                    origin: "seller"
+                };
+            } else delete estado.atributos[id];
+        } else if (valor) estado.atributos[id] = { value_name: valor, origin: "seller" };
+        else delete estado.atributos[id];
+        atualizarAprovacao();
+    }
 });
 
 document.querySelectorAll('input[name="estado"]').forEach(input => {
@@ -1628,6 +1685,7 @@ $("btnMelhorarDescricao").addEventListener("click", melhorarDescricao);
 $("btnRegerarDescricao").addEventListener("click", regerarDescricao);
 $("btnRecalcularPreco").addEventListener("click", recalcularPreco);
 $("btnPublicar").addEventListener("click", publicar);
+$("btnSalvarRascunho").addEventListener("click", salvarRascunho);
 
 // ======================================================
 // INICIALIZAÇÃO
