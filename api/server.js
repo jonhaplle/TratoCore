@@ -13,6 +13,7 @@ const aiRoutes = require("./routes/ai");
 const productImagesRoutes = require("./routes/productImages");
 const mlRoutes = require("./routes/ml");
 const tratocapRoutes = require("./routes/tratocap");
+const tratocapGenerateAdRoutes = require("./routes/tratocapGenerateAd");
 const versionRoutes = require("./routes/version");
 const vendedorRoutes = require("./routes/vendedor");
 const authRoutes = require("./routes/auth");
@@ -99,6 +100,7 @@ app.use("/api/product-images", productImagesRoutes);
 app.use("/api/ml", mlRoutes);
 
 app.use("/api/tratocap", tratocapRoutes);
+app.use("/api/tratocap", tratocapGenerateAdRoutes);
 app.use("/api/tratocap", tratocapInterviewRoutes);
 
 app.use("/api/version", versionRoutes);
