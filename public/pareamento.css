@@ -60,13 +60,6 @@
     background: #ffffff;
 }
 
-.dica {
-    display: block;
-    margin-top: 6px;
-    color: #64748b;
-    font-size: .8rem;
-}
-
 .botao-primario,
 .botao-secundario {
     border: none;
@@ -225,20 +218,3 @@ th {
     font-size: .9rem;
 }
 
-/* ---------- Aviso de conexão insegura ---------- */
-
-.aviso-seguranca {
-    padding: 14px 16px;
-    border-radius: 10px;
-    background: #fffbeb;
-    border: 1px solid #fde68a;
-    color: #92400e;
-    font-size: .88rem;
-    line-height: 1.5;
-}
-
-.aviso-seguranca code {
-    background: rgba(146, 64, 14, .1);
-    padding: 1px 5px;
-    border-radius: 4px;
-}

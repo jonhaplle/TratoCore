@@ -816,25 +816,34 @@ async function encontrarProdutoDoAlbum(album) {
 // um token próprio e o guarda no Android Keystore. Não há chave global
 // embutida no APK.
 
-/** Chave de administração (reaproveita a de publicação). */
-function requireAdmin(req, res, next) {
-    const esperada = process.env.TRATO_VENDEDOR_ADMIN_KEY;
+/**
+ * Administração dos aparelhos pelo login central do TratoCore.
+ * O cookie HttpOnly é validado no servidor; nenhuma chave administrativa
+ * é solicitada ou armazenada no navegador.
+ */
+async function requireAdmin(req, res, next) {
+    try {
+        const auth = require("../services/auth.service");
+        const usuario = await auth.verifySession(auth.getSessionToken(req));
 
-    if (!esperada) {
+        if (!usuario || usuario.role !== "admin") {
+            return res.status(401).json({
+                success: false,
+                code: "UNAUTHORIZED",
+                error: "Entre no TratoCore para gerenciar os aparelhos."
+            });
+        }
+
+        req.usuarioAdmin = usuario;
+        return next();
+    } catch (error) {
+        console.error("[TratoCap] Falha ao validar sessão administrativa:", String(error.message || "").slice(0, 160));
         return res.status(503).json({
             success: false,
-            code: "ADMIN_KEY_NOT_CONFIGURED",
-            error: "Configure TRATO_VENDEDOR_ADMIN_KEY para gerenciar dispositivos."
+            code: "AUTH_UNAVAILABLE",
+            error: "Não foi possível validar sua sessão agora. Tente novamente."
         });
     }
-
-    const enviada = extrairCredencial(req);
-
-    if (!esperadaCompleta(esperada, enviada)) {
-        return res.status(401).json({ success: false, code: "UNAUTHORIZED", error: "Acesso não autorizado." });
-    }
-
-    return next();
 }
 
 /** Gera um código de pareamento válido por 10 minutos. */
